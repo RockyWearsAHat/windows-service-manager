@@ -1,0 +1,64 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build",
+      "command": "dotnet",
+      "type": "process",
+      "args": ["build", "-c", "Release"],
+      "problemMatcher": "$msCompile",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "run",
+      "type": "shell",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}\\run-app.ps1"
+      ],
+      "dependsOn": ["build"],
+      "problemMatcher": []
+    },
+    {
+      "label": "build-webhook",
+      "command": "dotnet",
+      "type": "shell",
+      "args": ["build", "-c", "Release"],
+      "options": {
+        "cwd": "${workspaceFolder}/WebhookService"
+      },
+      "problemMatcher": "$msCompile",
+      "group": "build"
+    },
+    {
+      "label": "run-webhook",
+      "command": "dotnet",
+      "type": "shell",
+      "args": ["run", "--no-build", "-c", "Release"],
+      "options": {
+        "cwd": "${workspaceFolder}/WebhookService"
+      },
+      "isBackground": true,
+      "problemMatcher": {
+        "pattern": {
+          "regexp": "^.*$",
+          "file": 1,
+          "location": 2,
+          "message": 3
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^.*Building.*$",
+          "endsPattern": "^.*Now listening on.*$"
+        }
+      }
+    }
+  ]
+}

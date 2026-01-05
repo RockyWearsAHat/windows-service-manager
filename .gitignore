@@ -1,0 +1,20 @@
+# Environment variables (contains secrets!)
+.env
+
+# Build output
+bin/
+obj/
+*.exe
+*.dll
+*.pdb
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# User-specific files
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
