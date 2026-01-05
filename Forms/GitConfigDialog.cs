@@ -16,6 +16,7 @@ namespace ServiceManager.Forms
     public class GitConfigDialog : Form
     {
         private readonly GitHubAuthService _authService;
+        private readonly UserSettings _userSettings;
         private Button _btnLogin;
         private System.Windows.Forms.Label _lblStatus;
         private Panel _pnlConfig;
@@ -42,7 +43,23 @@ namespace ServiceManager.Forms
         public GitConfigDialog()
         {
             _authService = new GitHubAuthService();
+            _userSettings = new UserSettings();
             InitializeComponent();
+            
+            // Try to restore saved authentication
+            string? token = _userSettings.GetGitHubToken();
+            if (!string.IsNullOrEmpty(token))
+            {
+                _authService.RestoreToken(token);
+                if (_authService.IsAuthenticated)
+                {
+                    _lblStatus.Text = "✓ Connected to GitHub (restored)";
+                    _lblStatus.ForeColor = Color.Green;
+                    _btnLogin.Visible = false;
+                    _pnlConfig.Enabled = true;
+                    _ = LoadRepositoriesAsync(); // Fire and forget
+                }
+            }
         }
         
         private void InitializeComponent()
@@ -53,7 +70,7 @@ namespace ServiceManager.Forms
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
             this.MinimizeBox = false;
-            this.BackColor = Color.White;
+            this.BackColor = ThemeManager.GetBackgroundColor();
             
             // Title
             var lblTitle = new System.Windows.Forms.Label
@@ -62,7 +79,7 @@ namespace ServiceManager.Forms
                 Location = new Point(20, 15),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 14F, FontStyle.Bold),
-                ForeColor = Color.FromArgb(0, 102, 204)
+                ForeColor = ThemeManager.GetAccentBlue()
             };
             this.Controls.Add(lblTitle);
             
@@ -72,7 +89,7 @@ namespace ServiceManager.Forms
                 Location = new Point(20, 50),
                 Size = new Size(640, 70),
                 BorderStyle = BorderStyle.FixedSingle,
-                BackColor = Color.FromArgb(245, 248, 250)
+                BackColor = ThemeManager.GetSurfaceColor()
             };
             
             var lblLoginTitle = new System.Windows.Forms.Label
@@ -80,7 +97,8 @@ namespace ServiceManager.Forms
                 Text = "Step 1: Connect to GitHub",
                 Location = new Point(15, 10),
                 AutoSize = true,
-                Font = new Font("Segoe UI", 10F, FontStyle.Bold)
+                Font = new Font("Segoe UI", 10F, FontStyle.Bold),
+                ForeColor = ThemeManager.GetPrimaryTextColor()
             };
             pnlLogin.Controls.Add(lblLoginTitle);
             
@@ -89,7 +107,7 @@ namespace ServiceManager.Forms
                 Text = "Not connected",
                 Location = new Point(15, 35),
                 AutoSize = true,
-                ForeColor = Color.Gray,
+                ForeColor = ThemeManager.GetSecondaryTextColor(),
                 Font = new Font("Segoe UI", 9F)
             };
             pnlLogin.Controls.Add(_lblStatus);
@@ -117,7 +135,7 @@ namespace ServiceManager.Forms
                 Size = new Size(640, 460),
                 AutoScroll = true,
                 BorderStyle = BorderStyle.FixedSingle,
-                BackColor = Color.White,
+                BackColor = ThemeManager.GetSurfaceColor(),
                 Enabled = false
             };
             
@@ -152,6 +170,9 @@ namespace ServiceManager.Forms
             this.Controls.Add(_btnOK);
             this.AcceptButton = _btnOK;
             this.CancelButton = _btnCancel;
+            
+            // Apply theme styling to all controls
+            ThemeManager.ApplyTheme(this);
         }
         
         private void CreateConfigControls()
@@ -227,7 +248,7 @@ namespace ServiceManager.Forms
                 Text = "Where should the repository be cloned/pulled?",
                 Location = new Point(30, yPos),
                 AutoSize = true,
-                ForeColor = Color.Gray,
+                ForeColor = ThemeManager.GetSecondaryTextColor(),
                 Font = new Font("Segoe UI", 8.5F)
             };
             _pnlConfig.Controls.Add(lblPathDesc);
@@ -321,7 +342,7 @@ namespace ServiceManager.Forms
                 Text = "Command to run after pulling changes (e.g., install dependencies)",
                 Location = new Point(30, yPos),
                 AutoSize = true,
-                ForeColor = Color.Gray,
+                ForeColor = ThemeManager.GetSecondaryTextColor(),
                 Font = new Font("Segoe UI", 8.5F)
             };
             _pnlConfig.Controls.Add(lblPostPullDesc);
@@ -342,7 +363,7 @@ namespace ServiceManager.Forms
             {
                 Location = new Point(15, yPos),
                 Size = new Size(590, 75),
-                BackColor = Color.FromArgb(245, 248, 250),
+                BackColor = ThemeManager.GetBackgroundColor(),
                 BorderStyle = BorderStyle.FixedSingle
             };
             
@@ -355,7 +376,7 @@ namespace ServiceManager.Forms
                 Location = new Point(10, 10),
                 Size = new Size(560, 60),
                 Font = new Font("Segoe UI", 8.5F),
-                ForeColor = Color.FromArgb(60, 60, 60)
+                ForeColor = ThemeManager.GetSecondaryTextColor()
             };
             pnlInfo.Controls.Add(lblInfo);
             _pnlConfig.Controls.Add(pnlInfo);
@@ -376,6 +397,9 @@ namespace ServiceManager.Forms
             
             if (success)
             {
+                // Save the token
+                _userSettings.SetGitHubToken(_authService.AccessToken);
+                
                 _lblStatus.Text = "✓ Connected to GitHub";
                 _lblStatus.ForeColor = Color.Green;
                 _btnLogin.Visible = false;

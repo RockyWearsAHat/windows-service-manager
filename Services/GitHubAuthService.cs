@@ -16,9 +16,32 @@ namespace ServiceManager.Services
     {
         private GitHubClient? _client;
         private static readonly HttpClient _httpClient = new HttpClient();
+        private string? _accessToken;
         
         public bool IsAuthenticated => _client != null;
         public GitHubClient? Client => _client;
+        public string? AccessToken => _accessToken;
+        
+        /// <summary>
+        /// Restore authentication from a saved token
+        /// </summary>
+        public void RestoreToken(string accessToken)
+        {
+            try
+            {
+                _accessToken = accessToken;
+                _client = new GitHubClient(new ProductHeaderValue("ServiceManager"))
+                {
+                    Credentials = new Credentials(accessToken)
+                };
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Error restoring token: {ex.Message}");
+                _client = null;
+                _accessToken = null;
+            }
+        }
         
         /// <summary>
         /// Authenticate with GitHub using browser-based OAuth (simple and secure)
@@ -141,6 +164,9 @@ namespace ServiceManager.Services
 
                 if (authCompleted && !string.IsNullOrEmpty(accessToken))
                 {
+                    // Store token
+                    _accessToken = accessToken;
+                    
                     // Create authenticated GitHub client
                     _client = new GitHubClient(new ProductHeaderValue("ServiceManager"))
                     {
@@ -167,6 +193,7 @@ namespace ServiceManager.Services
         public void Logout()
         {
             _client = null;
+            _accessToken = null;
         }
     }
 }

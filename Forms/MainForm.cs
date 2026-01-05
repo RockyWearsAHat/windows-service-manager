@@ -27,6 +27,8 @@ namespace ServiceManager.Forms
         private ToolStripButton _btnRefresh;
         private ToolStripButton _btnTheme;
         private CheckBox _chkManagedOnly;
+        private UserSettings _userSettings;
+        private GitHubAuthService _authService;
         
         public MainForm()
         {
@@ -38,6 +40,12 @@ namespace ServiceManager.Forms
             _webhookServiceManager = new WebhookServiceManager();
             _webhookServiceManager.StatusChanged += (s, msg) => UpdateStatus(msg);
             
+            _userSettings = new UserSettings();
+            _authService = new GitHubAuthService();
+            
+            // Load saved theme
+            ThemeManager.SetTheme(_userSettings.GetTheme());
+            
             InitializeComponent();
             SetupForm();
             LoadServices();
@@ -46,6 +54,9 @@ namespace ServiceManager.Forms
             // Subscribe to theme changes
             ThemeManager.ThemeChanged += (s, e) => ApplyCurrentTheme();
             ApplyCurrentTheme();
+            
+            // Try to restore saved GitHub authentication
+            RestoreGitHubAuth();
             
             // Start webhook service and git monitors
             _ = StartServicesAsync();
@@ -106,7 +117,8 @@ namespace ServiceManager.Forms
             {
                 GripStyle = ToolStripGripStyle.Hidden,
                 Padding = new Padding(5),
-                BackColor = ThemeManager.GetToolbarBackground()
+                BackColor = ThemeManager.GetToolbarBackground(),
+                RenderMode = ToolStripRenderMode.System
             };
             
             _btnInstall = new ToolStripButton("New")
@@ -137,6 +149,7 @@ namespace ServiceManager.Forms
             {
                 ThemeManager.ToggleTheme();
                 _btnTheme.Text = ThemeManager.CurrentTheme == AppTheme.Light ? "☀" : "☾";
+                _userSettings.SetTheme(ThemeManager.CurrentTheme);
             };
             
             _toolStrip.Items.Add(_btnInstall);
@@ -158,7 +171,7 @@ namespace ServiceManager.Forms
                 Dock = DockStyle.Fill,
                 View = View.Details,
                 FullRowSelect = true,
-                GridLines = true,
+                GridLines = false,
                 MultiSelect = false,
                 Sorting = SortOrder.Ascending,
                 Font = new Font("Segoe UI", 10.5F),
@@ -201,7 +214,8 @@ namespace ServiceManager.Forms
             // Create status bar
             _statusStrip = new StatusStrip
             {
-                BackColor = ThemeManager.GetToolbarBackground()
+                BackColor = ThemeManager.GetToolbarBackground(),
+                RenderMode = ToolStripRenderMode.System
             };
             _statusLabel = new ToolStripStatusLabel
             {
@@ -272,6 +286,22 @@ namespace ServiceManager.Forms
             var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
             var principal = new System.Security.Principal.WindowsPrincipal(identity);
             return principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+        }
+        
+        private void RestoreGitHubAuth()
+        {
+            try
+            {
+                string? token = _userSettings.GetGitHubToken();
+                if (!string.IsNullOrEmpty(token))
+                {
+                    _authService.RestoreToken(token);
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Error restoring GitHub auth: {ex.Message}");
+            }
         }
         
         private void StartAutoRefresh()

@@ -130,16 +130,44 @@ namespace ServiceManager.Services
             {
                 control.ForeColor = GetPrimaryTextColor();
             }
-            else if (control is TextBox || control is ComboBox)
+            else if (control is TextBox textBox)
             {
-                control.BackColor = GetSurfaceColor();
-                control.ForeColor = GetPrimaryTextColor();
+                textBox.BackColor = GetSurfaceColor();
+                textBox.ForeColor = GetPrimaryTextColor();
+                textBox.BorderStyle = BorderStyle.FixedSingle;
+            }
+            else if (control is ComboBox comboBox)
+            {
+                comboBox.BackColor = GetSurfaceColor();
+                comboBox.ForeColor = GetPrimaryTextColor();
+                comboBox.FlatStyle = FlatStyle.Flat;
             }
             else if (control is Button button)
             {
-                button.BackColor = GetSurfaceColor();
-                button.ForeColor = GetPrimaryTextColor();
+                // Don't override special button colors (success green, accent blue)
+                if (button.BackColor == Color.Empty || 
+                    button.BackColor == SystemColors.Control ||
+                    button.BackColor == Color.White)
+                {
+                    button.BackColor = GetSurfaceColor();
+                }
+                if (button.ForeColor == Color.Empty || button.ForeColor == SystemColors.ControlText)
+                {
+                    button.ForeColor = GetPrimaryTextColor();
+                }
                 button.FlatStyle = FlatStyle.Flat;
+                button.FlatAppearance.BorderColor = GetBorderColor();
+                button.FlatAppearance.BorderSize = 1;
+            }
+            else if (control is TabControl tabControl)
+            {
+                tabControl.BackColor = GetBackgroundColor();
+                tabControl.ForeColor = GetPrimaryTextColor();
+            }
+            else if (control is TabPage tabPage)
+            {
+                tabPage.BackColor = GetBackgroundColor();
+                tabPage.ForeColor = GetPrimaryTextColor();
             }
             
             // Recursively apply to child controls
