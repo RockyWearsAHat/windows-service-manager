@@ -1,64 +1,130 @@
 {
-  "version": "2.0.0",
-  "tasks": [
-    {
-      "label": "build",
-      "command": "dotnet",
-      "type": "process",
-      "args": ["build", "-c", "Release"],
-      "problemMatcher": "$msCompile",
-      "group": {
-        "kind": "build",
-        "isDefault": true
-      }
-    },
-    {
-      "label": "run",
-      "type": "shell",
-      "command": "powershell",
-      "args": [
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        "${workspaceFolder}\\run-app.ps1"
-      ],
-      "dependsOn": ["build"],
-      "problemMatcher": []
-    },
-    {
-      "label": "build-webhook",
-      "command": "dotnet",
-      "type": "shell",
-      "args": ["build", "-c", "Release"],
-      "options": {
-        "cwd": "${workspaceFolder}/WebhookService"
-      },
-      "problemMatcher": "$msCompile",
-      "group": "build"
-    },
-    {
-      "label": "run-webhook",
-      "command": "dotnet",
-      "type": "shell",
-      "args": ["run", "--no-build", "-c", "Release"],
-      "options": {
-        "cwd": "${workspaceFolder}/WebhookService"
-      },
-      "isBackground": true,
-      "problemMatcher": {
-        "pattern": {
-          "regexp": "^.*$",
-          "file": 1,
-          "location": 2,
-          "message": 3
-        },
-        "background": {
-          "activeOnStart": true,
-          "beginsPattern": "^.*Building.*$",
-          "endsPattern": "^.*Now listening on.*$"
-        }
-      }
-    }
-  ]
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "build",
+			"command": "dotnet",
+			"type": "process",
+			"args": [
+				"build",
+				"-c",
+				"Release"
+			],
+			"problemMatcher": "$msCompile",
+			"group": {
+				"kind": "build",
+				"isDefault": true
+			}
+		},
+		{
+			"label": "run",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-File",
+				"${workspaceFolder}\\run-app.ps1"
+			],
+			"dependsOn": [
+				"build"
+			],
+			"problemMatcher": []
+		},
+		{
+			"label": "build-webhook",
+			"command": "dotnet",
+			"type": "shell",
+			"args": [
+				"build",
+				"-c",
+				"Release"
+			],
+			"options": {
+				"cwd": "${workspaceFolder}/WebhookService"
+			},
+			"problemMatcher": "$msCompile",
+			"group": "build"
+		},
+		{
+			"label": "run-webhook",
+			"command": "dotnet",
+			"type": "shell",
+			"args": [
+				"run",
+				"--no-build",
+				"-c",
+				"Release"
+			],
+			"options": {
+				"cwd": "${workspaceFolder}/WebhookService"
+			},
+			"isBackground": true,
+			"problemMatcher": {
+				"pattern": {
+					"regexp": "^.*$",
+					"file": 1,
+					"location": 2,
+					"message": 3
+				},
+				"background": {
+					"activeOnStart": true,
+					"beginsPattern": "^.*Building.*$",
+					"endsPattern": "^.*Now listening on.*$"
+				}
+			}
+		},
+		{
+			"label": "diag:clash-service",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-Command",
+				"$ErrorActionPreference='Continue'; $cfg='C:\\ProgramData\\ServiceManager\\services.json'; Write-Host \"=== services.json ===\"; if (Test-Path $cfg) { Get-Content -Raw $cfg | Write-Host } else { Write-Host \"(missing)\" }; Write-Host \"\\n=== ServiceManager-hosted services (PathName contains --service) ===\"; Get-CimInstance Win32_Service | Where-Object { $_.PathName -and $_.PathName -like '*--service*' } | Select-Object Name, DisplayName, State, StartMode, PathName | Format-Table -AutoSize | Out-String -Width 500 | Write-Host; Write-Host \"\\n=== Clash services (name/display/path contains clash or royale or bot) ===\"; Get-CimInstance Win32_Service | Where-Object { ($_.Name -match 'clash|royale|bot') -or ($_.DisplayName -match 'clash|royale|bot') -or ($_.PathName -match 'clash|royale|bot') } | Select-Object Name, DisplayName, State, StartMode, PathName | Format-Table -AutoSize | Out-String -Width 500 | Write-Host; $logDir='C:\\ProgramData\\ServiceManager\\logs'; Write-Host \"\\n=== Recent logs ===\"; if (Test-Path $logDir) { Get-ChildItem $logDir -File | Sort-Object LastWriteTime -Descending | Select-Object -First 20 Name, LastWriteTime, Length | Format-Table -AutoSize | Out-String -Width 200 | Write-Host } else { Write-Host \"(no log dir)\" }; $hostLog=Join-Path $logDir '_service-host.log'; if (Test-Path $hostLog) { Write-Host \"\\n=== _service-host.log (tail) ===\"; Get-Content $hostLog -Tail 200 | Out-String -Width 300 | Write-Host }"
+			]
+		},
+		{
+			"label": "diag:clash-service-file",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-File",
+				"${workspaceFolder}\\diag-clash.ps1"
+			]
+		},
+		{
+			"label": "diag:service-start",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-File",
+				"${workspaceFolder}\\diag-service-start.ps1"
+			]
+		},
+		{
+			"label": "diag-1053",
+			"type": "shell",
+			"command": "powershell",
+			"args": [
+				"-NoProfile",
+				"-ExecutionPolicy",
+				"Bypass",
+				"-File",
+				"${workspaceFolder}\\diag-1053.ps1"
+			],
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "test"
+		}
+	]
 }

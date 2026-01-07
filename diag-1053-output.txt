@@ -1,0 +1,536 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20260106233033
+Username: DESKTOP-NRLM23Q\Alex
+RunAs User: DESKTOP-NRLM23Q\Alex
+Configuration Name: 
+Machine: DESKTOP-NRLM23Q (Microsoft Windows NT 10.0.19045.0)
+Host Application: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Users\Alex\Desktop\Service Manager\diag-1053.ps1
+Process ID: 14016
+PSVersion: 5.1.19041.6456
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.19041.6456
+BuildVersion: 10.0.19041.6456
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+== Service ==
+ServiceName: clash-royale-bot
+\n== sc qc ==
+
+\n== sc queryex ==
+
+\n== Files ==
+dotnet: D:\Applications\Program Files\dotnet\dotnet.exe exists=True
+host:   C:\ProgramData\ServiceManager\host exists=True
+logs:   C:\ProgramData\ServiceManager\logs exists=False
+\n-- host dir listing --
+
+Name                                                       Length LastWriteTim
+                                                                  e           
+----                                                       ------ ------------
+LibGit2Sharp.dll                                           511488 3/18/2024...
+Microsoft.AspNetCore.Connections.Abstractions.dll           45880 11/19/202...
+Microsoft.AspNetCore.Http.Connections.Client.dll           119056 11/19/202...
+Microsoft.AspNetCore.Http.Connections.Common.dll            31544 11/19/202...
+Microsoft.AspNetCore.SignalR.Client.Core.dll               210744 11/19/202...
+Microsoft.AspNetCore.SignalR.Client.dll                     24888 11/19/202...
+Microsoft.AspNetCore.SignalR.Common.dll                     45368 11/19/202...
+Microsoft.AspNetCore.SignalR.Protocols.Json.dll             43784 11/19/202...
+Microsoft.Bcl.AsyncInterfaces.dll                           20752 11/19/202...
+Microsoft.Bcl.TimeProvider.dll                              34056 11/19/202...
+Microsoft.Extensions.DependencyInjection.Abstractions.dll   66832 11/19/202...
+Microsoft.Extensions.DependencyInjection.dll               100616 11/19/202...
+Microsoft.Extensions.Features.dll                           30472 11/19/202...
+Microsoft.Extensions.Logging.Abstractions.dll               70456 11/19/202...
+Microsoft.Extensions.Logging.dll                            54024 11/19/202...
+Microsoft.Extensions.Options.dll                            70928 11/19/202...
+Microsoft.Extensions.Primitives.dll                         51464 11/19/202...
+Newtonsoft.Json.dll                                        723368 9/16/2025...
+Octokit.dll                                               1314816 10/31/202...
+ServiceManager.deps.json                                    28171 1/6/2026 ...
+ServiceManager.dll                                         194560 1/6/2026 ...
+ServiceManager.exe                                         150016 1/6/2026 ...
+ServiceManager.exe.old                                     150016 1/5/2026 ...
+ServiceManager.pdb                                          63784 1/6/2026 ...
+ServiceManager.runtimeconfig.json                             372 1/6/2026 ...
+System.CodeDom.dll                                         185616 10/31/202...
+System.Diagnostics.DiagnosticSource.dll                    210184 11/19/202...
+System.Diagnostics.EventLog.dll                             53880 10/18/202...
+System.IO.Pipelines.dll                                     85776 11/19/202...
+System.Management.dll                                       74000 10/31/202...
+System.Net.ServerSentEvents.dll                             51472 11/19/202...
+System.Runtime.CompilerServices.Unsafe.dll                  19232 4/3/2025 ...
+System.ServiceProcess.ServiceController.dll                 34936 5/24/2023...
+System.Text.Encodings.Web.dll                               87864 11/19/202...
+System.Text.Json.dll                                       767240 11/19/202...
+System.Threading.Channels.dll                               89904 11/19/202...
+\nNo _service-host.log found.
+\n== Recent Event Logs (last 6 hours) ==
+\n-- System: Service Control Manager --
+
+
+TimeCreated      : 1/6/2026 11:18:49 PM
+Id               : 7000
+LevelDisplayName : Error
+Message          : The clash-royale-bot service failed to start due to the 
+                   following error: 
+                   The service did not respond to the start or control 
+                   request in a timely fashion.
+
+TimeCreated      : 1/6/2026 11:18:49 PM
+Id               : 7009
+LevelDisplayName : Error
+Message          : A timeout was reached (30000 milliseconds) while waiting 
+                   for the clash-royale-bot service to connect.
+
+TimeCreated      : 1/6/2026 11:11:10 PM
+Id               : 7000
+LevelDisplayName : Error
+Message          : The clash-royale-bot service failed to start due to the 
+                   following error: 
+                   The service did not respond to the start or control 
+                   request in a timely fashion.
+
+TimeCreated      : 1/6/2026 11:11:10 PM
+Id               : 7009
+LevelDisplayName : Error
+Message          : A timeout was reached (30000 milliseconds) while waiting 
+                   for the clash-royale-bot service to connect.
+
+TimeCreated      : 1/6/2026 11:08:28 PM
+Id               : 7000
+LevelDisplayName : Error
+Message          : The clash-royale-bot service failed to start due to the 
+                   following error: 
+                   The service did not respond to the start or control 
+                   request in a timely fashion.
+
+TimeCreated      : 1/6/2026 11:08:28 PM
+Id               : 7009
+LevelDisplayName : Error
+Message          : A timeout was reached (30000 milliseconds) while waiting 
+                   for the clash-royale-bot service to connect.
+
+TimeCreated      : 1/6/2026 11:06:07 PM
+Id               : 7000
+LevelDisplayName : Error
+Message          : The clash-royale-bot service failed to start due to the 
+                   following error: 
+                   The service did not respond to the start or control 
+                   request in a timely fashion.
+
+TimeCreated      : 1/6/2026 11:06:07 PM
+Id               : 7009
+LevelDisplayName : Error
+Message          : A timeout was reached (30000 milliseconds) while waiting 
+                   for the clash-royale-bot service to connect.
+
+TimeCreated      : 1/6/2026 11:06:06 PM
+Id               : 7000
+LevelDisplayName : Error
+Message          : The clash-royale-bot service failed to start due to the 
+                   following error: 
+                   The service did not respond to the start or control 
+                   request in a timely fashion.
+
+TimeCreated      : 1/6/2026 11:06:06 PM
+Id               : 7009
+LevelDisplayName : Error
+Message          : A timeout was reached (30000 milliseconds) while waiting 
+                   for the clash-royale-bot service to connect.
+
+TimeCreated      : 1/6/2026 11:06:04 PM
+Id               : 7045
+LevelDisplayName : Information
+Message          : A service was installed in the system.
+                   
+                   Service Name:  clash-royale-bot
+                   Service File Name:  "D:\Applications\Program 
+                   Files\dotnet\dotnet.exe" 
+                   "C:\ProgramData\ServiceManager\host\ServiceManager.dll" 
+                   --service "clash-royale-bot"
+                   Service Type:  user mode service
+                   Service Start Type:  auto start
+                   Service Account:  LocalSystem
+\n-- Application: .NET Runtime --
+
+
+TimeCreated      : 1/6/2026 11:18:47 PM
+Id               : 1026
+LevelDisplayName : Error
+Message          : Application: dotnet.exe
+                   CoreCLR Version: 6.0.722.32202
+                   .NET Version: 6.0.7
+                   Description: The process was terminated due to an 
+                   unhandled exception.
+                   Exception Info: System.IO.FileNotFoundException: Could not 
+                   load file or assembly 'System.Text.Json, Version=10.0.0.0, 
+                   Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51'. The 
+                   system cannot find the file specified.
+                   File name: 'System.Text.Json, Version=10.0.0.0, 
+                   Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51'
+                      at ServiceManager.Program.TryRunElevatedScMode(String[] 
+                   args)
+                      at ServiceManager.Program.Main(String[] args)
+                   
+
+TimeCreated      : 1/6/2026 11:18:42 PM
+Id               : 1026
+LevelDisplayName : Error
+Message          : Application: dotnet.exe
+                   CoreCLR Version: 6.0.722.32202
+                   .NET Version: 6.0.7
+                   Description: The process was terminated due to an 
+                   unhandled exception.
+                   Exception Info: System.IO.IOException: Failed to bind to 
+                   address http://0.0.0.0:5000: address already in use.
+                    ---> 
+                   Microsoft.AspNetCore.Connections.AddressInUseException: 
+                   Only one usage of each socket address (protocol/network 
+                   address/port) is normally permitted.
+                    ---> System.Net.Sockets.SocketException (10048): Only one 
+                   usage of each socket address (protocol/network 
+                   address/port) is normally permitted.
+                      at System.Net.Sockets.Socket.UpdateStatusAfterSocketErro
+                   rAndThrowException(SocketError error, String callerName)
+                      at System.Net.Sockets.Socket.DoBind(EndPoint 
+                   endPointSnapshot, SocketAddress socketAddress)
+                      at System.Net.Sockets.Socket.Bind(EndPoint localEP)
+                      at Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets
+                   .SocketTransportOptions.CreateDefaultBoundListenSocket(EndP
+                   oint endpoint)
+                      at Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets
+                   .SocketConnectionListener.Bind()
+                      --- End of inner exception stack trace ---
+                      at Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets
+                   .SocketConnectionListener.Bind()
+                      at Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets
+                   .SocketTransportFactory.BindAsync(EndPoint endpoint, 
+                   CancellationToken cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Inf
+                   rastructure.TransportManager.BindAsync(EndPoint endPoint, 
+                   ConnectionDelegate connectionDelegate, EndpointConfig 
+                   endpointConfig, CancellationToken cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServe
+                   rImpl.<>c__DisplayClass30_0`1.<<StartAsync>g__OnBind|0>d.Mo
+                   veNext()
+                   --- End of stack trace from previous location ---
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Add
+                   ressBinder.BindEndpointAsync(ListenOptions endpoint, 
+                   AddressBindContext context, CancellationToken 
+                   cancellationToken)
+                      --- End of inner exception stack trace ---
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Add
+                   ressBinder.BindEndpointAsync(ListenOptions endpoint, 
+                   AddressBindContext context, CancellationToken 
+                   cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.ListenOption
+                   s.BindAsync(AddressBindContext context, CancellationToken 
+                   cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Add
+                   ressBinder.EndpointsStrategy.BindAsync(AddressBindContext 
+                   context, CancellationToken cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Add
+                   ressBinder.BindAsync(IEnumerable`1 listenOptions, 
+                   AddressBindContext context, CancellationToken 
+                   cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServe
+                   rImpl.BindAsync(CancellationToken cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServe
+                   rImpl.StartAsync[TContext](IHttpApplication`1 application, 
+                   CancellationToken cancellationToken)
+                      at Microsoft.AspNetCore.Hosting.GenericWebHostService.St
+                   artAsync(CancellationToken cancellationToken)
+                      at Microsoft.Extensions.Hosting.Internal.Host.StartAsync
+                   (CancellationToken cancellationToken)
+                      at Microsoft.Extensions.Hosting.HostingAbstractionsHostE
+                   xtensions.RunAsync(IHost host, CancellationToken token)
+                      at Microsoft.Extensions.Hosting.HostingAbstractionsHostE
+                   xtensions.RunAsync(IHost host, CancellationToken token)
+                      at Microsoft.Extensions.Hosting.HostingAbstractionsHostE
+                   xtensions.Run(IHost host)
+                      at 
+                   Microsoft.AspNetCore.Builder.WebApplication.Run(String url)
+                      at Program.<Main>$(String[] args) in 
+                   C:\Users\Alex\Desktop\Service 
+                   Manager\WebhookService\Program.cs:line 45
+                   
+
+TimeCreated      : 1/6/2026 11:18:42 PM
+Id               : 1000
+LevelDisplayName : Warning
+Message          : Category: Microsoft.AspNetCore.Server.Kestrel
+                   EventId: 0
+                   
+                   Overriding address(es) 'http://localhost:5000'. Binding to 
+                   endpoints defined via IConfiguration and/or UseKestrel() 
+                   instead.
+                   
+
+TimeCreated      : 1/6/2026 11:11:09 PM
+Id               : 1026
+LevelDisplayName : Error
+Message          : Application: dotnet.exe
+                   CoreCLR Version: 6.0.722.32202
+                   .NET Version: 6.0.7
+                   Description: The process was terminated due to an 
+                   unhandled exception.
+                   Exception Info: System.IO.FileNotFoundException: Could not 
+                   load file or assembly 'System.Text.Json, Version=10.0.0.0, 
+                   Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51'. The 
+                   system cannot find the file specified.
+                   File name: 'System.Text.Json, Version=10.0.0.0, 
+                   Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51'
+                      at ServiceManager.Program.TryRunElevatedScMode(String[] 
+                   args)
+                      at ServiceManager.Program.Main(String[] args)
+                   
+
+TimeCreated      : 1/6/2026 11:08:27 PM
+Id               : 1026
+LevelDisplayName : Error
+Message          : Application: dotnet.exe
+                   CoreCLR Version: 6.0.722.32202
+                   .NET Version: 6.0.7
+                   Description: The process was terminated due to an 
+                   unhandled exception.
+                   Exception Info: System.IO.FileNotFoundException: Could not 
+                   load file or assembly 'System.Text.Json, Version=10.0.0.0, 
+                   Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51'. The 
+                   system cannot find the file specified.
+                   File name: 'System.Text.Json, Version=10.0.0.0, 
+                   Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51'
+                      at ServiceManager.Program.TryRunElevatedScMode(String[] 
+                   args)
+                      at ServiceManager.Program.Main(String[] args)
+                   
+
+TimeCreated      : 1/6/2026 11:06:06 PM
+Id               : 1026
+LevelDisplayName : Error
+Message          : Application: dotnet.exe
+                   CoreCLR Version: 6.0.722.32202
+                   .NET Version: 6.0.7
+                   Description: The process was terminated due to an 
+                   unhandled exception.
+                   Exception Info: System.IO.FileNotFoundException: Could not 
+                   load file or assembly 'System.Text.Json, Version=10.0.0.0, 
+                   Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51'. The 
+                   system cannot find the file specified.
+                   File name: 'System.Text.Json, Version=10.0.0.0, 
+                   Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51'
+                      at ServiceManager.Program.TryRunElevatedScMode(String[] 
+                   args)
+                      at ServiceManager.Program.Main(String[] args)
+                   
+
+TimeCreated      : 1/6/2026 11:06:04 PM
+Id               : 1026
+LevelDisplayName : Error
+Message          : Application: dotnet.exe
+                   CoreCLR Version: 6.0.722.32202
+                   .NET Version: 6.0.7
+                   Description: The process was terminated due to an 
+                   unhandled exception.
+                   Exception Info: System.IO.FileNotFoundException: Could not 
+                   load file or assembly 'System.Text.Json, Version=10.0.0.0, 
+                   Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51'. The 
+                   system cannot find the file specified.
+                   File name: 'System.Text.Json, Version=10.0.0.0, 
+                   Culture=neutral, PublicKeyToken=cc7b13ffcd2ddd51'
+                      at ServiceManager.Program.TryRunElevatedScMode(String[] 
+                   args)
+                      at ServiceManager.Program.Main(String[] args)
+                   
+
+TimeCreated      : 1/6/2026 11:04:53 PM
+Id               : 1026
+LevelDisplayName : Error
+Message          : Application: dotnet.exe
+                   CoreCLR Version: 6.0.722.32202
+                   .NET Version: 6.0.7
+                   Description: The process was terminated due to an 
+                   unhandled exception.
+                   Exception Info: System.IO.IOException: Failed to bind to 
+                   address http://0.0.0.0:5000: address already in use.
+                    ---> 
+                   Microsoft.AspNetCore.Connections.AddressInUseException: 
+                   Only one usage of each socket address (protocol/network 
+                   address/port) is normally permitted.
+                    ---> System.Net.Sockets.SocketException (10048): Only one 
+                   usage of each socket address (protocol/network 
+                   address/port) is normally permitted.
+                      at System.Net.Sockets.Socket.UpdateStatusAfterSocketErro
+                   rAndThrowException(SocketError error, String callerName)
+                      at System.Net.Sockets.Socket.DoBind(EndPoint 
+                   endPointSnapshot, SocketAddress socketAddress)
+                      at System.Net.Sockets.Socket.Bind(EndPoint localEP)
+                      at Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets
+                   .SocketTransportOptions.CreateDefaultBoundListenSocket(EndP
+                   oint endpoint)
+                      at Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets
+                   .SocketConnectionListener.Bind()
+                      --- End of inner exception stack trace ---
+                      at Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets
+                   .SocketConnectionListener.Bind()
+                      at Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets
+                   .SocketTransportFactory.BindAsync(EndPoint endpoint, 
+                   CancellationToken cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Inf
+                   rastructure.TransportManager.BindAsync(EndPoint endPoint, 
+                   ConnectionDelegate connectionDelegate, EndpointConfig 
+                   endpointConfig, CancellationToken cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServe
+                   rImpl.<>c__DisplayClass30_0`1.<<StartAsync>g__OnBind|0>d.Mo
+                   veNext()
+                   --- End of stack trace from previous location ---
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Add
+                   ressBinder.BindEndpointAsync(ListenOptions endpoint, 
+                   AddressBindContext context, CancellationToken 
+                   cancellationToken)
+                      --- End of inner exception stack trace ---
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Add
+                   ressBinder.BindEndpointAsync(ListenOptions endpoint, 
+                   AddressBindContext context, CancellationToken 
+                   cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.ListenOption
+                   s.BindAsync(AddressBindContext context, CancellationToken 
+                   cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Add
+                   ressBinder.EndpointsStrategy.BindAsync(AddressBindContext 
+                   context, CancellationToken cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Add
+                   ressBinder.BindAsync(IEnumerable`1 listenOptions, 
+                   AddressBindContext context, CancellationToken 
+                   cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServe
+                   rImpl.BindAsync(CancellationToken cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServe
+                   rImpl.StartAsync[TContext](IHttpApplication`1 application, 
+                   CancellationToken cancellationToken)
+                      at Microsoft.AspNetCore.Hosting.GenericWebHostService.St
+                   artAsync(CancellationToken cancellationToken)
+                      at Microsoft.Extensions.Hosting.Internal.Host.StartAsync
+                   (CancellationToken cancellationToken)
+                      at Microsoft.Extensions.Hosting.HostingAbstractionsHostE
+                   xtensions.RunAsync(IHost host, CancellationToken token)
+                      at Microsoft.Extensions.Hosting.HostingAbstractionsHostE
+                   xtensions.RunAsync(IHost host, CancellationToken token)
+                      at Microsoft.Extensions.Hosting.HostingAbstractionsHostE
+                   xtensions.Run(IHost host)
+                      at 
+                   Microsoft.AspNetCore.Builder.WebApplication.Run(String url)
+                      at Program.<Main>$(String[] args) in 
+                   C:\Users\Alex\Desktop\Service 
+                   Manager\WebhookService\Program.cs:line 45
+                   
+
+TimeCreated      : 1/6/2026 11:04:53 PM
+Id               : 1000
+LevelDisplayName : Warning
+Message          : Category: Microsoft.AspNetCore.Server.Kestrel
+                   EventId: 0
+                   
+                   Overriding address(es) 'http://localhost:5000'. Binding to 
+                   endpoints defined via IConfiguration and/or UseKestrel() 
+                   instead.
+                   
+
+TimeCreated      : 1/6/2026 6:47:54 PM
+Id               : 1026
+LevelDisplayName : Error
+Message          : Application: dotnet.exe
+                   CoreCLR Version: 6.0.722.32202
+                   .NET Version: 6.0.7
+                   Description: The process was terminated due to an 
+                   unhandled exception.
+                   Exception Info: System.IO.IOException: Failed to bind to 
+                   address http://0.0.0.0:5000: address already in use.
+                    ---> 
+                   Microsoft.AspNetCore.Connections.AddressInUseException: 
+                   Only one usage of each socket address (protocol/network 
+                   address/port) is normally permitted.
+                    ---> System.Net.Sockets.SocketException (10048): Only one 
+                   usage of each socket address (protocol/network 
+                   address/port) is normally permitted.
+                      at System.Net.Sockets.Socket.UpdateStatusAfterSocketErro
+                   rAndThrowException(SocketError error, String callerName)
+                      at System.Net.Sockets.Socket.DoBind(EndPoint 
+                   endPointSnapshot, SocketAddress socketAddress)
+                      at System.Net.Sockets.Socket.Bind(EndPoint localEP)
+                      at Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets
+                   .SocketTransportOptions.CreateDefaultBoundListenSocket(EndP
+                   oint endpoint)
+                      at Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets
+                   .SocketConnectionListener.Bind()
+                      --- End of inner exception stack trace ---
+                      at Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets
+                   .SocketConnectionListener.Bind()
+                      at Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets
+                   .SocketTransportFactory.BindAsync(EndPoint endpoint, 
+                   CancellationToken cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Inf
+                   rastructure.TransportManager.BindAsync(EndPoint endPoint, 
+                   ConnectionDelegate connectionDelegate, EndpointConfig 
+                   endpointConfig, CancellationToken cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServe
+                   rImpl.<>c__DisplayClass30_0`1.<<StartAsync>g__OnBind|0>d.Mo
+                   veNext()
+                   --- End of stack trace from previous location ---
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Add
+                   ressBinder.BindEndpointAsync(ListenOptions endpoint, 
+                   AddressBindContext context, CancellationToken 
+                   cancellationToken)
+                      --- End of inner exception stack trace ---
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Add
+                   ressBinder.BindEndpointAsync(ListenOptions endpoint, 
+                   AddressBindContext context, CancellationToken 
+                   cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.ListenOption
+                   s.BindAsync(AddressBindContext context, CancellationToken 
+                   cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Add
+                   ressBinder.EndpointsStrategy.BindAsync(AddressBindContext 
+                   context, CancellationToken cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.Internal.Add
+                   ressBinder.BindAsync(IEnumerable`1 listenOptions, 
+                   AddressBindContext context, CancellationToken 
+                   cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServe
+                   rImpl.BindAsync(CancellationToken cancellationToken)
+                      at Microsoft.AspNetCore.Server.Kestrel.Core.KestrelServe
+                   rImpl.StartAsync[TContext](IHttpApplication`1 application, 
+                   CancellationToken cancellationToken)
+                      at Microsoft.AspNetCore.Hosting.GenericWebHostService.St
+                   artAsync(CancellationToken cancellationToken)
+                      at Microsoft.Extensions.Hosting.Internal.Host.StartAsync
+                   (CancellationToken cancellationToken)
+                      at Microsoft.Extensions.Hosting.HostingAbstractionsHostE
+                   xtensions.RunAsync(IHost host, CancellationToken token)
+                      at Microsoft.Extensions.Hosting.HostingAbstractionsHostE
+                   xtensions.RunAsync(IHost host, CancellationToken token)
+                      at Microsoft.Extensions.Hosting.HostingAbstractionsHostE
+                   xtensions.Run(IHost host)
+                      at 
+                   Microsoft.AspNetCore.Builder.WebApplication.Run(String url)
+                      at Program.<Main>$(String[] args) in 
+                   C:\Users\Alex\Desktop\Service 
+                   Manager\WebhookService\Program.cs:line 45
+                   
+
+TimeCreated      : 1/6/2026 6:47:54 PM
+Id               : 1000
+LevelDisplayName : Warning
+Message          : Category: Microsoft.AspNetCore.Server.Kestrel
+                   EventId: 0
+                   
+                   Overriding address(es) 'http://localhost:5000'. Binding to 
+                   endpoints defined via IConfiguration and/or UseKestrel() 
+                   instead.
+**********************
+Windows PowerShell transcript end
+End time: 20260106233034
+**********************

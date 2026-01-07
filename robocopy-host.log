@@ -1,0 +1,91 @@
+
+-------------------------------------------------------------------------------
+   ROBOCOPY     ::     Robust File Copy for Windows                              
+-------------------------------------------------------------------------------
+
+  Started : Tuesday, January 6, 2026 11:29:58 PM
+   Source : C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\
+     Dest : C:\ProgramData\ServiceManager\host\
+
+    Files : *.*
+	    
+  Options : *.* /S /E /DCOPY:DA /COPY:DAT /R:1 /W:1 
+
+------------------------------------------------------------------------------
+
+	                  36	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\
+	    New File  		  511488	LibGit2Sharp.dll 25%   51%   76%  100%  
+	    New File  		   45880	Microsoft.AspNetCore.Connections.Abstractions.dll100%  
+	    New File  		  119056	Microsoft.AspNetCore.Http.Connections.Client.dll100%  
+	    New File  		   31544	Microsoft.AspNetCore.Http.Connections.Common.dll100%  
+	    New File  		  210744	Microsoft.AspNetCore.SignalR.Client.Core.dll 62%  100%  
+	    New File  		   24888	Microsoft.AspNetCore.SignalR.Client.dll100%  
+	    New File  		   45368	Microsoft.AspNetCore.SignalR.Common.dll100%  
+	    New File  		   43784	Microsoft.AspNetCore.SignalR.Protocols.Json.dll100%  
+	    New File  		   20752	Microsoft.Bcl.AsyncInterfaces.dll100%  
+	    New File  		   34056	Microsoft.Bcl.TimeProvider.dll100%  
+	    New File  		   66832	Microsoft.Extensions.DependencyInjection.Abstractions.dll100%  
+	    New File  		  100616	Microsoft.Extensions.DependencyInjection.dll100%  
+	    New File  		   30472	Microsoft.Extensions.Features.dll100%  
+	    New File  		   70456	Microsoft.Extensions.Logging.Abstractions.dll100%  
+	    New File  		   54024	Microsoft.Extensions.Logging.dll100%  
+	    New File  		   70928	Microsoft.Extensions.Options.dll100%  
+	    New File  		   51464	Microsoft.Extensions.Primitives.dll100%  
+	    New File  		  723368	Newtonsoft.Json.dll 36%   72%  100%  
+	    New File  		   1.2 m	Octokit.dll 19%   39%   59%   79%   99%  100%  
+	    Newer     		   28171	ServiceManager.deps.json100%  
+	    Newer     		  194560	ServiceManager.dll 67%  100%  
+	    Newer     		  150016	ServiceManager.exe 87%  100%  
+	    New File  		  150016	ServiceManager.exe.old 87%  100%  
+	    New File  		   63784	ServiceManager.pdb100%  
+	    New File  		  185616	System.CodeDom.dll 70%  100%  
+	    New File  		  210184	System.Diagnostics.DiagnosticSource.dll 62%  100%  
+	    New File  		   53880	System.Diagnostics.EventLog.dll100%  
+	    New File  		   85776	System.IO.Pipelines.dll100%  
+	    New File  		   74000	System.Management.dll100%  
+	    New File  		   51472	System.Net.ServerSentEvents.dll100%  
+	    New File  		   19232	System.Runtime.CompilerServices.Unsafe.dll100%  
+	    New File  		   34936	System.ServiceProcess.ServiceController.dll100%  
+	    New File  		   87864	System.Text.Encodings.Web.dll100%  
+	    New File  		  767240	System.Text.Json.dll 34%   68%  100%  
+	    New File  		   89904	System.Threading.Channels.dll100%  
+	                   0	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\
+	                   0	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\linux-arm\
+	                   1	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\linux-arm\native\
+	                   0	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\linux-arm64\
+	                   1	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\linux-arm64\native\
+	                   0	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\linux-musl-arm\
+	                   1	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\linux-musl-arm\native\
+	                   0	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\linux-musl-arm64\
+	                   1	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\linux-musl-arm64\native\
+	                   0	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\linux-musl-x64\
+	                   1	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\linux-musl-x64\native\
+	                   0	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\linux-x64\
+	                   1	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\linux-x64\native\
+	                   0	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\osx-arm64\
+	                   1	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\osx-arm64\native\
+	                   0	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\osx-x64\
+	                   1	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\osx-x64\native\
+	                   0	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\win\
+	                   0	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\win\lib\
+	                   4	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\win\lib\net6.0\
+	                   0	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\win-arm64\
+	                   1	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\win-arm64\native\
+	                   0	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\win-x64\
+	                   1	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\win-x64\native\
+	                   0	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\win-x86\
+	                   1	C:\Users\Alex\Desktop\Service Manager\bin\Release\net6.0-windows\runtimes\win-x86\native\
+
+------------------------------------------------------------------------------
+
+               Total    Copied   Skipped  Mismatch    FAILED    Extras
+    Dirs :        27         0        27         0         0         0
+   Files :        51        35        16         0         0         0
+   Bytes :   22.38 m    5.54 m   16.84 m         0         0         0
+   Times :   0:00:00   0:00:00                       0:00:00   0:00:00
+
+
+   Speed :           116343740 Bytes/sec.
+   Speed :            6657.242 MegaBytes/min.
+   Ended : Tuesday, January 6, 2026 11:29:58 PM
+

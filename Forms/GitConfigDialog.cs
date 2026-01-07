@@ -329,7 +329,7 @@ namespace ServiceManager.Forms
             // Post-pull command
             var lblPostPullTitle = new System.Windows.Forms.Label
             {
-                Text = "Step 6: Post-Update Command (Optional)",
+                Text = "Step 6: Build/Dependency Command (Optional)",
                 Location = new Point(15, yPos),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 10F, FontStyle.Bold)
@@ -339,7 +339,7 @@ namespace ServiceManager.Forms
             
             var lblPostPullDesc = new System.Windows.Forms.Label
             {
-                Text = "Command to run after pulling changes (e.g., install dependencies)",
+                Text = "Command to run after pulling changes and before (re)start (leave blank to auto-detect)",
                 Location = new Point(30, yPos),
                 AutoSize = true,
                 ForeColor = ThemeManager.GetSecondaryTextColor(),
@@ -352,7 +352,7 @@ namespace ServiceManager.Forms
             {
                 Location = new Point(30, yPos),
                 Size = new Size(575, 25),
-                PlaceholderText = "e.g., npm install, dotnet restore, pip install -r requirements.txt",
+                PlaceholderText = "e.g., npm ci, cargo build --release, cmake -S . -B build && cmake --build build --config Release",
                 Font = new Font("Segoe UI", 9F)
             };
             _pnlConfig.Controls.Add(_txtPostPullCommand);
@@ -519,7 +519,17 @@ namespace ServiceManager.Forms
             
             if (folderDialog.ShowDialog() == DialogResult.OK)
             {
-                _txtLocalPath.Text = folderDialog.SelectedPath;
+                var selectedPath = folderDialog.SelectedPath;
+                if (_selectedRepo != null)
+                {
+                    var lastSegment = new DirectoryInfo(selectedPath).Name;
+                    if (!string.Equals(lastSegment, _selectedRepo.Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        selectedPath = Path.Combine(selectedPath, _selectedRepo.Name);
+                    }
+                }
+
+                _txtLocalPath.Text = selectedPath;
             }
         }
         

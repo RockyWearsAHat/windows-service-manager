@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Linq;
+using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using ServiceManager.Models;
@@ -14,6 +15,10 @@ namespace ServiceManager.Forms
         private readonly ConfigurationManager _configManager;
         private readonly GitMonitorManager _gitMonitorManager;
         private readonly WebhookServiceManager _webhookServiceManager;
+        private readonly EventHandler<string> _gitMonitorStatusHandler;
+        private readonly EventHandler<string> _webhookStatusHandler;
+        private readonly EventHandler _themeChangedHandler;
+        private bool _isClosing;
         private ListView _servicesListView;
         private ToolStrip _toolStrip;
         private StatusStrip _statusStrip;
@@ -26,19 +31,24 @@ namespace ServiceManager.Forms
         private ToolStripButton _btnRestart;
         private ToolStripButton _btnRefresh;
         private ToolStripButton _btnTheme;
+        private ToolStripButton _btnSettings;
         private CheckBox _chkManagedOnly;
         private UserSettings _userSettings;
         private GitHubAuthService _authService;
+        private string? _lastStartedServiceName;
+        private DateTime _lastStartAttemptUtc;
         
         public MainForm()
         {
             _serviceManager = new WindowsServiceManager();
             _configManager = new ConfigurationManager();
             _gitMonitorManager = new GitMonitorManager(_serviceManager, _configManager);
-            _gitMonitorManager.StatusChanged += (s, msg) => UpdateStatus(msg);
+            _gitMonitorStatusHandler = (_, msg) => UpdateStatus(msg);
+            _gitMonitorManager.StatusChanged += _gitMonitorStatusHandler;
             
             _webhookServiceManager = new WebhookServiceManager();
-            _webhookServiceManager.StatusChanged += (s, msg) => UpdateStatus(msg);
+            _webhookStatusHandler = (_, msg) => UpdateStatus(msg);
+            _webhookServiceManager.StatusChanged += _webhookStatusHandler;
             
             _userSettings = new UserSettings();
             _authService = new GitHubAuthService();
@@ -52,8 +62,15 @@ namespace ServiceManager.Forms
             StartAutoRefresh();
             
             // Subscribe to theme changes
-            ThemeManager.ThemeChanged += (s, e) => ApplyCurrentTheme();
+            _themeChangedHandler = (_, __) => ApplyCurrentTheme();
+            ThemeManager.ThemeChanged += _themeChangedHandler;
             ApplyCurrentTheme();
+
+            this.FormClosing += (_, __) =>
+            {
+                _isClosing = true;
+                try { _refreshTimer?.Stop(); } catch { }
+            };
             
             // Try to restore saved GitHub authentication
             RestoreGitHubAuth();
@@ -106,6 +123,17 @@ namespace ServiceManager.Forms
             CreateToolStrip();
             CreateListView();
             CreateRefreshTimer();
+
+            // Ensure docked bars reserve space (avoid overlay/clipping)
+            try
+            {
+                _statusStrip?.SendToBack();
+                _toolStrip?.SendToBack();
+            }
+            catch
+            {
+                // ignore
+            }
             
             this.ResumeLayout(false);
             this.PerformLayout();
@@ -115,6 +143,7 @@ namespace ServiceManager.Forms
         {
             _toolStrip = new ToolStrip
             {
+                Dock = DockStyle.Top,
                 GripStyle = ToolStripGripStyle.Hidden,
                 Padding = new Padding(5),
                 BackColor = ThemeManager.GetToolbarBackground(),
@@ -151,6 +180,16 @@ namespace ServiceManager.Forms
                 _btnTheme.Text = ThemeManager.CurrentTheme == AppTheme.Light ? "☀" : "☾";
                 _userSettings.SetTheme(ThemeManager.CurrentTheme);
             };
+
+            _btnSettings = new ToolStripButton("⚙")
+            {
+                ToolTipText = "Runtime settings"
+            };
+            _btnSettings.Click += (_, __) =>
+            {
+                using var dlg = new RuntimeSettingsDialog();
+                dlg.ShowDialog(this);
+            };
             
             _toolStrip.Items.Add(_btnInstall);
             _toolStrip.Items.Add(_btnStart);
@@ -160,6 +199,7 @@ namespace ServiceManager.Forms
             _toolStrip.Items.Add(new ToolStripSeparator());
             _toolStrip.Items.Add(_btnRefresh);
             _toolStrip.Items.Add(_btnTheme);
+            _toolStrip.Items.Add(_btnSettings);
             
             this.Controls.Add(_toolStrip);
         }
@@ -195,11 +235,10 @@ namespace ServiceManager.Forms
             var panel = new Panel
             {
                 Dock = DockStyle.Top,
-                Height = 40,
+                Height = 45,
                 BackColor = ThemeManager.GetBackgroundColor()
             };
             panel.Controls.Add(_chkManagedOnly);
-            this.Controls.Add(panel);
             
             _servicesListView.Columns.Add("Service", 250);
             _servicesListView.Columns.Add("Status", 120);
@@ -208,12 +247,15 @@ namespace ServiceManager.Forms
             
             _servicesListView.SelectedIndexChanged += ServicesListView_SelectedIndexChanged;
             _servicesListView.DoubleClick += ServicesListView_DoubleClick;
-            
+
+            // Add in this order so Dock layout places checkbox above the list.
             this.Controls.Add(_servicesListView);
+            this.Controls.Add(panel);
             
             // Create status bar
             _statusStrip = new StatusStrip
             {
+                Dock = DockStyle.Bottom,
                 BackColor = ThemeManager.GetToolbarBackground(),
                 RenderMode = ToolStripRenderMode.System
             };
@@ -238,54 +280,7 @@ namespace ServiceManager.Forms
         
         private void SetupForm()
         {
-            // Check if running as administrator
-            if (!IsRunAsAdministrator())
-            {
-                var result = MessageBox.Show(
-                    "This application requires administrator privileges to manage Windows services.\n\n" +
-                    "Would you like to restart as administrator?",
-                    "Administrator Required",
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Warning
-                );
-                
-                if (result == DialogResult.Yes)
-                {
-                    RestartAsAdmin();
-                }
-            }
-        }
-        
-        private void RestartAsAdmin()
-        {
-            try
-            {
-                var startInfo = new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = Application.ExecutablePath,
-                    UseShellExecute = true,
-                    Verb = "runas" // Request elevation
-                };
-                
-                System.Diagnostics.Process.Start(startInfo);
-                Application.Exit();
-            }
-            catch
-            {
-                MessageBox.Show(
-                    "Failed to restart as administrator. Please manually run this application as administrator.",
-                    "Error",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Error
-                );
-            }
-        }
-        
-        private bool IsRunAsAdministrator()
-        {
-            var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
-            var principal = new System.Security.Principal.WindowsPrincipal(identity);
-            return principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+            // App runs non-admin by default; privileged operations will prompt for elevation when needed.
         }
         
         private void RestoreGitHubAuth()
@@ -313,7 +308,13 @@ namespace ServiceManager.Forms
         {
             try
             {
+                if (_isClosing || IsDisposed || Disposing)
+                    return;
+
                 UpdateStatus("Loading services...");
+                if (_servicesListView == null || _servicesListView.IsDisposed)
+                    return;
+
                 _servicesListView.Items.Clear();
                 
                 var services = await Task.Run(() =>
@@ -323,6 +324,12 @@ namespace ServiceManager.Forms
                     else
                         return _serviceManager.GetAllServices();
                 });
+
+                if (_isClosing || IsDisposed || Disposing)
+                    return;
+
+                if (_servicesListView == null || _servicesListView.IsDisposed)
+                    return;
                 
                 foreach (var service in services)
                 {
@@ -335,16 +342,16 @@ namespace ServiceManager.Forms
                     // Simple, clean color-coding
                     if (service.Status == System.ServiceProcess.ServiceControllerStatus.Running)
                     {
-                        item.ForeColor = Color.FromArgb(0, 150, 0); // Green
+                        item.ForeColor = ThemeManager.GetSuccessGreen();
                         item.Font = new Font(_servicesListView.Font, FontStyle.Bold);
                     }
                     else if (service.Status == System.ServiceProcess.ServiceControllerStatus.Stopped)
                     {
-                        item.ForeColor = Color.FromArgb(180, 0, 0); // Red
+                        item.ForeColor = ThemeManager.GetErrorRed();
                     }
                     else // Transitioning
                     {
-                        item.ForeColor = Color.FromArgb(0, 120, 200); // Blue
+                        item.ForeColor = ThemeManager.GetAccentBlue();
                     }
                     
                     _servicesListView.Items.Add(item);
@@ -365,11 +372,6 @@ namespace ServiceManager.Forms
                 
                 errorMsg += $"\n\nError Type: {ex.GetType().Name}";
                 
-                if (!IsRunAsAdministrator())
-                {
-                    errorMsg += "\n\n⚠️ Make sure you're running as Administrator!";
-                }
-                
                 MessageBox.Show(errorMsg, "Error Loading Services", 
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
@@ -377,6 +379,12 @@ namespace ServiceManager.Forms
         
         private void RefreshServiceStatus()
         {
+            if (_isClosing || IsDisposed || Disposing)
+                return;
+
+            if (_servicesListView == null || _servicesListView.IsDisposed)
+                return;
+
             if (_servicesListView.Items.Count == 0)
                 return;
             
@@ -390,17 +398,38 @@ namespace ServiceManager.Forms
                         var status = _serviceManager.GetServiceStatus(service.ServiceName);
                         var statusText = GetStatusText(status);
                         
-                        if (item.SubItems[2].Text != statusText)
+                        // Column order: [0]=Service, [1]=Status, [2]=Startup, [3]=Description
+                        if (item.SubItems.Count > 1 && item.SubItems[1].Text != statusText)
                         {
-                            item.SubItems[2].Text = statusText;
+                            item.SubItems[1].Text = statusText;
                             
                             // Update color
                             if (status == System.ServiceProcess.ServiceControllerStatus.Running)
-                                item.ForeColor = Color.DarkGreen;
+                                item.ForeColor = ThemeManager.GetSuccessGreen();
                             else if (status == System.ServiceProcess.ServiceControllerStatus.Stopped)
-                                item.ForeColor = Color.DarkRed;
+                                item.ForeColor = ThemeManager.GetErrorRed();
                             else
-                                item.ForeColor = Color.DarkOrange;
+                                item.ForeColor = ThemeManager.GetAccentBlue();
+                        }
+
+                        service.Status = status;
+
+                        // If the selected item changed status, refresh button enablement.
+                        if (item.Selected)
+                        {
+                            ServicesListView_SelectedIndexChanged(null, EventArgs.Empty);
+
+                            // If the service we just tried to start stopped quickly, surface the error.
+                            if (!string.IsNullOrWhiteSpace(_lastStartedServiceName) &&
+                                string.Equals(_lastStartedServiceName, service.ServiceName, StringComparison.OrdinalIgnoreCase) &&
+                                status == System.ServiceProcess.ServiceControllerStatus.Stopped)
+                            {
+                                var age = DateTime.UtcNow - _lastStartAttemptUtc;
+                                if (age.TotalSeconds <= 20)
+                                {
+                                    _ = Task.Run(() => ShowServiceStopReasonOnUiThread(service.ServiceName));
+                                }
+                            }
                         }
                     }
                 }
@@ -408,6 +437,90 @@ namespace ServiceManager.Forms
             catch
             {
                 // Ignore refresh errors
+            }
+        }
+
+        private void ShowServiceStopReasonOnUiThread(string serviceName)
+        {
+            try
+            {
+                if (_isClosing || IsDisposed || Disposing) return;
+
+                var (headline, details, isRuntimeMissing) = GetServiceLogDiagnosis(serviceName);
+                if (string.IsNullOrWhiteSpace(headline) && string.IsNullOrWhiteSpace(details))
+                {
+                    headline = "Service stopped.";
+                    details = "No additional details were found in the service log.";
+                }
+
+                BeginInvoke(new Action(() =>
+                {
+                    if (_isClosing || IsDisposed || Disposing) return;
+
+                    if (isRuntimeMissing)
+                    {
+                        var result = MessageBox.Show(
+                            $"{headline}\n\n{details}\n\nOpen Runtime Settings now?",
+                            "Service stopped",
+                            MessageBoxButtons.YesNo,
+                            MessageBoxIcon.Warning);
+
+                        if (result == DialogResult.Yes)
+                        {
+                            using var dlg = new RuntimeSettingsDialog();
+                            dlg.ShowDialog(this);
+                        }
+                    }
+                    else
+                    {
+                        MessageBox.Show(
+                            $"{headline}\n\n{details}",
+                            "Service stopped",
+                            MessageBoxButtons.OK,
+                            MessageBoxIcon.Warning);
+                    }
+                }));
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        private (string Headline, string Details, bool IsRuntimeMissing) GetServiceLogDiagnosis(string serviceName)
+        {
+            try
+            {
+                var logDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ServiceManager", "logs");
+                var logPath = Path.Combine(logDir, $"{serviceName}.log");
+                if (!File.Exists(logPath))
+                {
+                    return ("Service stopped.", $"No log found at {logPath}", false);
+                }
+
+                // Read tail for quick diagnosis.
+                var all = File.ReadAllLines(logPath);
+                var tail = all.Skip(Math.Max(0, all.Length - 60)).ToArray();
+                var joined = string.Join(Environment.NewLine, tail);
+
+                var runtimeMissing = joined.IndexOf("RUNTIME MISSING:", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                     joined.IndexOf("npm is required", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                     joined.IndexOf("node is required", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                     joined.IndexOf("python is required", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                     joined.IndexOf("Git is required", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                // Prefer the most recent ERROR/RUNTIME line as headline.
+                var headlineLine = tail.Reverse().FirstOrDefault(l =>
+                    l.IndexOf("RUNTIME MISSING:", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    l.IndexOf("ERROR:", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    l.IndexOf("ERR:", StringComparison.OrdinalIgnoreCase) >= 0);
+
+                var headline = string.IsNullOrWhiteSpace(headlineLine) ? "Service stopped." : headlineLine;
+                return (headline, joined, runtimeMissing);
+            }
+            catch (Exception ex)
+            {
+                return ("Service stopped.", "Failed to read service log: " + ex.Message, false);
             }
         }
         
@@ -574,15 +687,53 @@ namespace ServiceManager.Forms
                 DisableButtons();
                 
                 await _serviceManager.StartServiceAsync(service.ServiceName);
+
+                _lastStartedServiceName = service.ServiceName;
+                _lastStartAttemptUtc = DateTime.UtcNow;
                 
                 UpdateStatus($"Service '{service.ServiceName}' started successfully");
                 RefreshServiceStatus();
+
+                // Watch briefly for immediate stop/crash so the user gets a visible error.
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        for (int i = 0; i < 10; i++)
+                        {
+                            await Task.Delay(1000);
+                            var status = _serviceManager.GetServiceStatus(service.ServiceName);
+                            if (status == System.ServiceProcess.ServiceControllerStatus.Stopped)
+                            {
+                                ShowServiceStopReasonOnUiThread(service.ServiceName);
+                                return;
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // ignore
+                    }
+                });
             }
             catch (Exception ex)
             {
                 UpdateStatus("Start failed");
-                MessageBox.Show($"Failed to start service: {ex.Message}", "Error", 
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+
+                var message = $"Failed to start service: {ex.Message}";
+
+                // Provide best-effort diagnosis from logs.
+                try
+                {
+                    var diag = GetServiceLogDiagnosis(service.ServiceName);
+                    if (!string.IsNullOrWhiteSpace(diag.Details))
+                    {
+                        message += "\n\n--- Recent service log ---\n" + diag.Details;
+                    }
+                }
+                catch { }
+
+                MessageBox.Show(message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
             {
@@ -655,13 +806,35 @@ namespace ServiceManager.Forms
         
         private void UpdateStatus(string message)
         {
-            if (_statusLabel.Owner.InvokeRequired)
+            if (_isClosing || IsDisposed || Disposing)
+                return;
+
+            if (_statusLabel == null || _statusLabel.IsDisposed)
+                return;
+
+            var owner = _statusLabel.Owner;
+            if (owner == null || owner.IsDisposed || owner.Disposing)
+                return;
+
+            try
             {
-                _statusLabel.Owner.Invoke(new Action(() => UpdateStatusInternal(message)));
+                if (owner.InvokeRequired)
+                {
+                    owner.BeginInvoke(new Action(() =>
+                    {
+                        if (_isClosing || IsDisposed || Disposing || _statusLabel == null || _statusLabel.IsDisposed)
+                            return;
+                        UpdateStatusInternal(message);
+                    }));
+                }
+                else
+                {
+                    UpdateStatusInternal(message);
+                }
             }
-            else
+            catch
             {
-                UpdateStatusInternal(message);
+                // Ignore status updates during shutdown/disposal
             }
         }
         
@@ -713,8 +886,29 @@ namespace ServiceManager.Forms
         {
             if (disposing)
             {
+                _isClosing = true;
+
                 _refreshTimer?.Stop();
                 _refreshTimer?.Dispose();
+
+                try
+                {
+                    ThemeManager.ThemeChanged -= _themeChangedHandler;
+                }
+                catch { }
+
+                try
+                {
+                    _gitMonitorManager.StatusChanged -= _gitMonitorStatusHandler;
+                }
+                catch { }
+
+                try
+                {
+                    _webhookServiceManager.StatusChanged -= _webhookStatusHandler;
+                }
+                catch { }
+
                 _webhookServiceManager?.Dispose();
                 _gitMonitorManager?.Dispose();
             }

@@ -14,6 +14,7 @@ namespace ServiceManager.Services
         private readonly WindowsServiceManager _serviceManager;
         private readonly ConfigurationManager _configManager;
         private readonly Dictionary<string, GitMonitorService> _monitors = new();
+        private readonly Dictionary<string, EventHandler<string>> _monitorStatusHandlers = new();
         private HubConnection? _hubConnection;
         
         public event EventHandler<string>? StatusChanged;
@@ -96,6 +97,13 @@ namespace ServiceManager.Services
                 
                 if (config.GitMonitor != null && config.GitMonitor.Enabled)
                 {
+                    // If the service doesn't exist anymore (deleted externally), don't start a monitor.
+                    // This avoids confusing background activity and helps prevent repo folders from being held open.
+                    if (!_serviceManager.ServiceExists(serviceName))
+                    {
+                        continue;
+                    }
+
                     StartMonitor(serviceName, config.GitMonitor);
                 }
             }
@@ -112,6 +120,8 @@ namespace ServiceManager.Services
             // Create event handler that we can unsubscribe later
             EventHandler<string> statusHandler = (s, msg) => OnStatusChanged(msg);
             monitor.StatusChanged += statusHandler;
+
+            _monitorStatusHandlers[serviceName] = statusHandler;
             
             _monitors[serviceName] = monitor;
             _ = monitor.StartAsync(); // Fire and forget - async startup
@@ -122,7 +132,11 @@ namespace ServiceManager.Services
             if (_monitors.TryGetValue(serviceName, out var monitor))
             {
                 // Unsubscribe from events before disposing to prevent memory leaks
-                monitor.StatusChanged -= (s, msg) => OnStatusChanged(msg);
+                if (_monitorStatusHandlers.TryGetValue(serviceName, out var statusHandler))
+                {
+                    monitor.StatusChanged -= statusHandler;
+                    _monitorStatusHandlers.Remove(serviceName);
+                }
                 monitor.Dispose();
                 _monitors.Remove(serviceName);
             }
@@ -130,13 +144,20 @@ namespace ServiceManager.Services
         
         public void StopAll()
         {
-            foreach (var monitor in _monitors.Values)
+            foreach (var kvp in _monitors)
             {
-                // Unsubscribe from events before disposing
-                monitor.StatusChanged -= (s, msg) => OnStatusChanged(msg);
+                var serviceName = kvp.Key;
+                var monitor = kvp.Value;
+
+                if (_monitorStatusHandlers.TryGetValue(serviceName, out var statusHandler))
+                {
+                    monitor.StatusChanged -= statusHandler;
+                }
+
                 monitor.Dispose();
             }
             _monitors.Clear();
+            _monitorStatusHandlers.Clear();
         }
         
         public bool IsMonitoring(string serviceName)

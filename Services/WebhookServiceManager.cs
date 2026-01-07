@@ -104,6 +104,16 @@ namespace ServiceManager.Services
                         ["ASPNETCORE_URLS"] = "http://localhost:5000"
                     }
                 };
+
+                // Pass OAuth settings through to the webhook service when available
+                if (!string.IsNullOrWhiteSpace(AppSettings.GitHubClientId))
+                {
+                    startInfo.Environment["GITHUB_CLIENT_ID"] = AppSettings.GitHubClientId;
+                }
+                if (!string.IsNullOrWhiteSpace(AppSettings.GitHubClientSecret))
+                {
+                    startInfo.Environment["GITHUB_CLIENT_SECRET"] = AppSettings.GitHubClientSecret;
+                }
                 
                 _webhookProcess = Process.Start(startInfo);
                 
@@ -207,18 +217,42 @@ namespace ServiceManager.Services
             // Stop health monitoring
             _healthCheckTimer?.Dispose();
             _healthCheckTimer = null;
-            
-            if (_webhookProcess != null && !_webhookProcess.HasExited)
+
+            var process = _webhookProcess;
+            if (process != null)
             {
                 try
                 {
-                    _webhookProcess.Kill();
-                    _webhookProcess.WaitForExit(5000);
+                    bool hasExited;
+                    try
+                    {
+                        hasExited = process.HasExited;
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // No process is associated with this object.
+                        hasExited = true;
+                    }
+
+                    if (!hasExited)
+                    {
+                        process.Kill();
+                        process.WaitForExit(5000);
+                    }
+
                     OnStatusChanged("Webhook service stopped");
                 }
                 catch (Exception ex)
                 {
                     OnStatusChanged($"Error stopping webhook service: {ex.Message}");
+                }
+                finally
+                {
+                    try { process.Dispose(); } catch { }
+                    if (ReferenceEquals(_webhookProcess, process))
+                    {
+                        _webhookProcess = null;
+                    }
                 }
             }
             
@@ -305,7 +339,7 @@ namespace ServiceManager.Services
         {
             _healthCheckTimer?.Dispose();
             StopService();
-            _webhookProcess?.Dispose();
+            _webhookProcess = null;
         }
     }
 }

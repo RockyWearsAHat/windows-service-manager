@@ -6,7 +6,11 @@ using System.Linq;
 using System.ServiceProcess;
 using System.Text;
 using System.Threading.Tasks;
+using System.Threading;
+using Microsoft.Win32;
+using System.Management;
 using ServiceManager.Models;
+using ServiceManager.Utils;
 
 namespace ServiceManager.Services
 {
@@ -77,7 +81,7 @@ namespace ServiceManager.Services
             catch (Exception ex)
             {
                 throw new InvalidOperationException(
-                    "Failed to enumerate Windows services. Make sure you're running this application as Administrator.", 
+                    "Failed to enumerate Windows services.", 
                     ex);
             }
             
@@ -97,6 +101,17 @@ namespace ServiceManager.Services
         /// </summary>
         public async Task<bool> InstallServiceAsync(ServiceConfiguration config)
         {
+            if (!ElevationHelper.IsRunningAsAdministrator())
+            {
+                var elevated = ElevationHelper.RunElevatedInstallService(config);
+                if (!elevated.Success)
+                {
+                    throw new Exception(string.IsNullOrWhiteSpace(elevated.Error) ? elevated.Output : elevated.Error);
+                }
+
+                return true;
+            }
+
             return await Task.Run(() =>
             {
                 try
@@ -110,10 +125,41 @@ namespace ServiceManager.Services
                     
                     // Check if service already exists
                     if (ServiceExists(config.ServiceName))
+                    {
+                        if (IsServiceMarkedForDeletion(config.ServiceName))
+                        {
+                            throw new InvalidOperationException(
+                                $"Service '{config.ServiceName}' was recently deleted but is still being removed by Windows (marked for deletion). " +
+                                "Wait a few seconds and try again. If it persists, reboot Windows to complete the deletion.");
+                        }
+
                         throw new InvalidOperationException($"Service '{config.ServiceName}' already exists");
+                    }
                     
-                    // Build the binary path with arguments
-                    string binPath = BuildBinaryPath(config);
+                    // Deploy the service host binaries into ProgramData and install the service to run in host mode.
+                    // The host reads the real executable/args from our saved configuration and runs it as a child process.
+                    var hostExe = ServiceHostDeployer.EnsureHostDeployed();
+
+                    // Install the service to run our service host mode.
+                    // We run the host via dotnet + ServiceManager.dll so the service doesn't depend on launching a WinExe
+                    // apphost directly (and so the binPath is stable across deployments).
+                    var hostDir = Path.GetDirectoryName(hostExe) ?? throw new Exception("Failed to resolve host directory.");
+                    var hostDll = Path.Combine(hostDir, "ServiceManager.dll");
+
+                    string binPath;
+                    if (File.Exists(hostDll))
+                    {
+                        var dotnetExe = ResolveDotnetExePath();
+                        // sc.exe is extremely sensitive to quoting. Canonical pattern:
+                        //   binPath= "\"<dotnet>\" \"<dll>\" --service \"Name\""
+                        // which stores as: "<dotnet>" "<dll>" --service "Name"
+                        binPath = $"\\\"{dotnetExe}\\\" \\\"{hostDll}\\\" --service \\\"{config.ServiceName}\\\"";
+                    }
+                    else
+                    {
+                        // Fallback (should be rare): run the host exe directly.
+                        binPath = $"\\\"{hostExe}\\\" --service \\\"{config.ServiceName}\\\"";
+                    }
                     
                     // Create service using sc.exe
                     var createArgs = new StringBuilder();
@@ -126,7 +172,16 @@ namespace ServiceManager.Services
                     
                     var result = ExecuteScCommand(createArgs.ToString());
                     if (!result.Success)
+                    {
+                        if (IsMarkedForDeletionText(result.Output) || IsMarkedForDeletionText(result.Error))
+                        {
+                            throw new InvalidOperationException(
+                                $"Service '{config.ServiceName}' was recently deleted but is still being removed by Windows (marked for deletion). " +
+                                "Wait a few seconds and try again. If it persists, reboot Windows to complete the deletion.");
+                        }
+
                         throw new Exception($"Failed to create service: {result.Error}");
+                    }
                     
                     // Set description if provided
                     if (!string.IsNullOrWhiteSpace(config.Description))
@@ -142,6 +197,21 @@ namespace ServiceManager.Services
                     
                     // Save configuration
                     _configManager.SaveConfiguration(config);
+
+                    // Start immediately after install (unless explicitly disabled).
+                    // If the UI is non-admin, the install already happens via an elevated helper process,
+                    // so this start occurs with the required privileges.
+                    if (config.StartMode != Models.ServiceStartMode.Disabled)
+                    {
+                        try
+                        {
+                            StartServiceAsync(config.ServiceName).GetAwaiter().GetResult();
+                        }
+                        catch
+                        {
+                            // Service may still be initializing/registered; don't fail the install.
+                        }
+                    }
                     
                     return true;
                 }
@@ -151,31 +221,218 @@ namespace ServiceManager.Services
                 }
             });
         }
+
+        private static string ResolveDotnetExePath()
+        {
+            try
+            {
+                // Prefer DOTNET_ROOT when set.
+                var dotnetRoot = Environment.GetEnvironmentVariable("DOTNET_ROOT");
+                if (!string.IsNullOrWhiteSpace(dotnetRoot))
+                {
+                    var candidate = Path.Combine(dotnetRoot.Trim().Trim('"'), "dotnet.exe");
+                    if (File.Exists(candidate))
+                        return candidate;
+                }
+
+                // Registry install location (more reliable than PATH for services).
+                try
+                {
+                    var regX64 = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\dotnet\Setup\InstalledVersions\x64", "InstallLocation", null) as string;
+                    if (!string.IsNullOrWhiteSpace(regX64))
+                    {
+                        var candidate = Path.Combine(regX64.Trim().Trim('"'), "dotnet.exe");
+                        if (File.Exists(candidate)) return candidate;
+                    }
+
+                    var regX86 = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\dotnet\Setup\InstalledVersions\x86", "InstallLocation", null) as string;
+                    if (!string.IsNullOrWhiteSpace(regX86))
+                    {
+                        var candidate = Path.Combine(regX86.Trim().Trim('"'), "dotnet.exe");
+                        if (File.Exists(candidate)) return candidate;
+                    }
+                }
+                catch
+                {
+                    // ignore registry lookup failures
+                }
+
+                // Common install locations.
+                var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                var pfx86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+
+                var candidate1 = Path.Combine(pf, "dotnet", "dotnet.exe");
+                if (File.Exists(candidate1)) return candidate1;
+
+                if (!string.IsNullOrWhiteSpace(pfx86))
+                {
+                    var candidate2 = Path.Combine(pfx86, "dotnet", "dotnet.exe");
+                    if (File.Exists(candidate2)) return candidate2;
+                }
+
+                // Try resolving via where.exe (works when dotnet is on PATH for the installing user).
+                var fromWhere = TryResolveFromWhere("dotnet");
+                if (!string.IsNullOrWhiteSpace(fromWhere))
+                    return fromWhere;
+
+                // Last resort: rely on PATH.
+                return "dotnet";
+            }
+            catch
+            {
+                return "dotnet";
+            }
+        }
+
+        private static string? TryResolveFromWhere(string command)
+        {
+            try
+            {
+                using var p = new Process
+                {
+                    StartInfo = new ProcessStartInfo
+                    {
+                        FileName = "where.exe",
+                        Arguments = command,
+                        UseShellExecute = false,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        CreateNoWindow = true
+                    }
+                };
+
+                p.Start();
+                var output = p.StandardOutput.ReadToEnd();
+                p.WaitForExit(3000);
+
+                var first = (output ?? string.Empty)
+                    .Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(l => l.Trim())
+                    .FirstOrDefault();
+
+                return string.IsNullOrWhiteSpace(first) ? null : first;
+            }
+            catch
+            {
+                return null;
+            }
+        }
         
         /// <summary>
         /// Uninstall a Windows service
         /// </summary>
         public async Task<bool> UninstallServiceAsync(string serviceName)
         {
+            if (!ElevationHelper.IsRunningAsAdministrator())
+            {
+                var elevated = ElevationHelper.RunElevatedUninstallService(serviceName);
+                if (!elevated.Success)
+                {
+                    throw new Exception(string.IsNullOrWhiteSpace(elevated.Error) ? elevated.Output : elevated.Error);
+                }
+
+                return true;
+            }
+
             return await Task.Run(() =>
             {
                 try
                 {
+                    ServiceConfiguration? configSnapshot = null;
+                    try { configSnapshot = _configManager.GetConfiguration(serviceName); } catch { }
+
+                    // If the service is already gone (e.g., removed externally), still clean up our persisted
+                    // configuration and attempt to release any file locks held by orphaned processes.
                     if (!ServiceExists(serviceName))
-                        throw new InvalidOperationException($"Service '{serviceName}' does not exist");
-                    
-                    // Stop service if running
-                    var service = new ServiceController(serviceName);
-                    if (service.Status != ServiceControllerStatus.Stopped)
                     {
-                        service.Stop();
-                        service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
+                        try
+                        {
+                            var lockPath = ResolveLikelyLockPath(configSnapshot);
+                            if (!string.IsNullOrWhiteSpace(lockPath) && Directory.Exists(lockPath))
+                            {
+                                TryKillProcessesReferencingPath(lockPath);
+                            }
+                        }
+                        catch
+                        {
+                            // best effort
+                        }
+
+                        _configManager.RemoveConfiguration(serviceName);
+                        return true;
+                    }
+
+                    // Capture the service PID up-front. If stop/delete fails, a stuck service host can keep
+                    // the repo/working directory locked and prevent cleanup/reinstall.
+                    int? servicePid = TryGetServiceProcessId(serviceName);
+
+                    // Stop service if running (may require elevation)
+                    try
+                    {
+                        var service = new ServiceController(serviceName);
+                        if (service.Status != ServiceControllerStatus.Stopped)
+                        {
+                            // Prefer the existing stop logic (which will fall back to sc.exe + elevation).
+                            StopServiceAsync(serviceName).GetAwaiter().GetResult();
+                        }
+                    }
+                    catch
+                    {
+                        // If we can't query/stop via ServiceController, try sc.exe stop anyway.
+                        ExecuteScCommand($"stop \"{serviceName}\"");
+                    }
+
+                    // If the service is still running, force-kill it (and its child processes).
+                    // This avoids orphaned processes holding file locks after uninstall.
+                    try
+                    {
+                        var status = GetServiceStatus(serviceName);
+                        if (status != ServiceControllerStatus.Stopped)
+                        {
+                            servicePid ??= TryGetServiceProcessId(serviceName);
+                            if (servicePid.HasValue)
+                            {
+                                TryKillProcessTree(servicePid.Value);
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // best effort
+                    }
+
+                    // Extra cleanup: kill any processes still referencing the service repo/working directory.
+                    // This is what typically causes "folder is in use" even when Services.msc shows Stopped.
+                    try
+                    {
+                        var lockPath = ResolveLikelyLockPath(configSnapshot);
+                        if (!string.IsNullOrWhiteSpace(lockPath) && Directory.Exists(lockPath))
+                        {
+                            TryKillProcessesReferencingPath(lockPath);
+                        }
+                    }
+                    catch
+                    {
+                        // best effort
                     }
                     
                     // Delete service using sc.exe
                     var result = ExecuteScCommand($"delete \"{serviceName}\"");
                     if (!result.Success)
                         throw new Exception($"Failed to delete service: {result.Error}");
+
+                    // sc.exe can return success while the service is still present/marked for deletion.
+                    // Wait a bit so immediate re-creates don't trip over the pending removal.
+                    var deleted = WaitForServiceDeletion(serviceName, timeout: TimeSpan.FromSeconds(60));
+                    if (!deleted)
+                    {
+                        var msg = IsServiceMarkedForDeletion(serviceName)
+                            ? $"Service '{serviceName}' is marked for deletion and Windows hasn't finished removing it yet. " +
+                              "Wait a bit and try again; if it persists, reboot Windows."
+                            : $"Windows hasn't finished deleting service '{serviceName}' yet. Wait a bit and try again.";
+
+                        throw new Exception(msg);
+                    }
                     
                     // Remove configuration
                     _configManager.RemoveConfiguration(serviceName);
@@ -188,6 +445,131 @@ namespace ServiceManager.Services
                 }
             });
         }
+
+        private static string? ResolveLikelyLockPath(ServiceConfiguration? config)
+        {
+            try
+            {
+                if (config == null) return null;
+
+                if (!string.IsNullOrWhiteSpace(config.WorkingDirectory))
+                    return config.WorkingDirectory;
+
+                if (config.GitMonitor != null && !string.IsNullOrWhiteSpace(config.GitMonitor.LocalPath))
+                    return config.GitMonitor.LocalPath;
+
+                if (!string.IsNullOrWhiteSpace(config.ExecutablePath) && File.Exists(config.ExecutablePath))
+                    return Path.GetDirectoryName(config.ExecutablePath);
+
+                return null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void TryKillProcessesReferencingPath(string path)
+        {
+            try
+            {
+                var normalized = Path.GetFullPath(path)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    .ToLowerInvariant();
+
+                using var searcher = new ManagementObjectSearcher(
+                    "SELECT ProcessId, ExecutablePath, CommandLine FROM Win32_Process");
+
+                foreach (ManagementObject mo in searcher.Get())
+                {
+                    try
+                    {
+                        var pidObj = mo["ProcessId"];
+                        if (pidObj == null) continue;
+                        var pid = Convert.ToInt32(pidObj);
+
+                        var exePath = (mo["ExecutablePath"] as string) ?? string.Empty;
+                        var cmdLine = (mo["CommandLine"] as string) ?? string.Empty;
+
+                        var haystack = (exePath + "\n" + cmdLine).ToLowerInvariant();
+                        if (haystack.Contains(normalized))
+                        {
+                            TryKillProcessTree(pid);
+                        }
+                    }
+                    catch
+                    {
+                        // ignore per-process errors
+                    }
+                }
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        private int? TryGetServiceProcessId(string serviceName)
+        {
+            try
+            {
+                var q = ExecuteScCommand($"queryex \"{serviceName}\"");
+                var text = (q.Output ?? string.Empty) + "\n" + (q.Error ?? string.Empty);
+
+                // Typical output contains a line like: "PID                : 1234"
+                foreach (var line in text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var trimmed = line.Trim();
+                    if (!trimmed.StartsWith("PID", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var idx = trimmed.IndexOf(':');
+                    if (idx < 0 || idx + 1 >= trimmed.Length)
+                        continue;
+
+                    var pidText = trimmed.Substring(idx + 1).Trim();
+                    if (int.TryParse(pidText, out var pid) && pid > 0)
+                        return pid;
+                }
+
+                return null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void TryKillProcessTree(int pid)
+        {
+            try
+            {
+                using var process = Process.GetProcessById(pid);
+                try
+                {
+                    if (process.HasExited) return;
+                }
+                catch
+                {
+                    // Can't determine; still try to kill.
+                }
+
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch
+                {
+                    try { process.Kill(); } catch { }
+                }
+
+                try { process.WaitForExit(5000); } catch { }
+            }
+            catch
+            {
+                // ignore
+            }
+        }
         
         /// <summary>
         /// Start a Windows service
@@ -198,19 +580,112 @@ namespace ServiceManager.Services
             {
                 try
                 {
-                    var service = new ServiceController(serviceName);
-                    
-                    if (service.Status == ServiceControllerStatus.Running)
-                        return true;
-                    
-                    if (service.Status == ServiceControllerStatus.Stopped)
+                    // Starting/stopping services typically requires elevation. If we're not elevated,
+                    // use the dedicated elevated-sc helper so the user gets a UAC prompt.
+                    if (!ElevationHelper.IsRunningAsAdministrator())
                     {
-                        service.Start();
-                        service.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30));
+                        // Single UAC prompt: deploy host + start.
+                        var elevated = ElevationHelper.RunElevatedStartService(serviceName);
+                        if (!elevated.Success)
+                        {
+                            throw new Exception(string.IsNullOrWhiteSpace(elevated.Error) ? elevated.Output : elevated.Error);
+                        }
+
+                        // Best-effort wait for status to reflect running.
+                        var deadline = DateTime.UtcNow.AddSeconds(30);
+                        while (DateTime.UtcNow < deadline)
+                        {
+                            var status = GetServiceStatus(serviceName);
+                            if (status == ServiceControllerStatus.Running)
+                                break;
+                            Task.Delay(500).Wait();
+                        }
+
+                        var finalStatus = GetServiceStatus(serviceName);
+                        if (finalStatus != ServiceControllerStatus.Running)
+                        {
+                            throw new Exception($"Service did not reach Running state (current: {finalStatus}).");
+                        }
+
+                        // Guard against immediate crash/Stop (common when service-host fails fast).
+                        Task.Delay(2000).Wait();
+                        var stable = GetServiceStatus(serviceName);
+                        if (stable != ServiceControllerStatus.Running)
+                        {
+                            throw new Exception($"Service started but did not stay running (current: {stable}). Check logs in C:\\ProgramData\\ServiceManager\\logs.");
+                        }
+
                         return true;
                     }
-                    
-                    throw new InvalidOperationException($"Cannot start service in {service.Status} state");
+
+                    // If we are elevated, refresh the host before starting.
+                    try
+                    {
+                        ServiceHostDeployer.EnsureHostDeployed();
+                    }
+                    catch
+                    {
+                        // Best effort; starting the service may still succeed if host is already valid.
+                    }
+
+                    try
+                    {
+                        var service = new ServiceController(serviceName);
+
+                        if (service.Status == ServiceControllerStatus.Running)
+                            return true;
+
+                        if (service.Status == ServiceControllerStatus.Stopped)
+                        {
+                            service.Start();
+                            service.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30));
+
+                            Task.Delay(2000).Wait();
+                            var stable = GetServiceStatus(serviceName);
+                            if (stable != ServiceControllerStatus.Running)
+                            {
+                                throw new Exception($"Service started but did not stay running (current: {stable}). Check logs in C:\\ProgramData\\ServiceManager\\logs.");
+                            }
+
+                            return true;
+                        }
+
+                        throw new InvalidOperationException($"Cannot start service in {service.Status} state");
+                    }
+                    catch (Exception)
+                    {
+                        // If starting via ServiceController fails (common without admin), try sc.exe.
+                        var sc = ExecuteScCommand($"start \"{serviceName}\"");
+                        if (!sc.Success)
+                        {
+                            throw new Exception(string.IsNullOrWhiteSpace(sc.Error) ? sc.Output : sc.Error);
+                        }
+
+                        // Best-effort wait for status to reflect running.
+                        var deadline = DateTime.UtcNow.AddSeconds(30);
+                        while (DateTime.UtcNow < deadline)
+                        {
+                            var status = GetServiceStatus(serviceName);
+                            if (status == ServiceControllerStatus.Running)
+                                break;
+                            Task.Delay(500).Wait();
+                        }
+
+                        var finalStatus = GetServiceStatus(serviceName);
+                        if (finalStatus != ServiceControllerStatus.Running)
+                        {
+                            throw new Exception($"Service did not reach Running state (current: {finalStatus}).");
+                        }
+
+                        Task.Delay(2000).Wait();
+                        var stable = GetServiceStatus(serviceName);
+                        if (stable != ServiceControllerStatus.Running)
+                        {
+                            throw new Exception($"Service started but did not stay running (current: {stable}). Check logs in C:\\ProgramData\\ServiceManager\\logs.");
+                        }
+
+                        return true;
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -228,19 +703,63 @@ namespace ServiceManager.Services
             {
                 try
                 {
-                    var service = new ServiceController(serviceName);
-                    
-                    if (service.Status == ServiceControllerStatus.Stopped)
-                        return true;
-                    
-                    if (service.Status == ServiceControllerStatus.Running)
+                    // Stopping services typically requires elevation. If we're not elevated,
+                    // use the dedicated elevated-sc helper so the user gets a UAC prompt.
+                    if (!ElevationHelper.IsRunningAsAdministrator())
                     {
-                        service.Stop();
-                        service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
+                        var elevated = ElevationHelper.RunElevatedScCommand($"stop \"{serviceName}\"");
+                        if (!elevated.Success)
+                        {
+                            throw new Exception(string.IsNullOrWhiteSpace(elevated.Error) ? elevated.Output : elevated.Error);
+                        }
+
+                        var deadline = DateTime.UtcNow.AddSeconds(30);
+                        while (DateTime.UtcNow < deadline)
+                        {
+                            var status = GetServiceStatus(serviceName);
+                            if (status == ServiceControllerStatus.Stopped)
+                                return true;
+                            Task.Delay(500).Wait();
+                        }
+
                         return true;
                     }
-                    
-                    throw new InvalidOperationException($"Cannot stop service in {service.Status} state");
+
+                    try
+                    {
+                        var service = new ServiceController(serviceName);
+
+                        if (service.Status == ServiceControllerStatus.Stopped)
+                            return true;
+
+                        if (service.Status == ServiceControllerStatus.Running)
+                        {
+                            service.Stop();
+                            service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(30));
+                            return true;
+                        }
+
+                        throw new InvalidOperationException($"Cannot stop service in {service.Status} state");
+                    }
+                    catch (Exception)
+                    {
+                        var sc = ExecuteScCommand($"stop \"{serviceName}\"");
+                        if (!sc.Success)
+                        {
+                            throw new Exception(string.IsNullOrWhiteSpace(sc.Error) ? sc.Output : sc.Error);
+                        }
+
+                        var deadline = DateTime.UtcNow.AddSeconds(30);
+                        while (DateTime.UtcNow < deadline)
+                        {
+                            var status = GetServiceStatus(serviceName);
+                            if (status == ServiceControllerStatus.Stopped)
+                                return true;
+                            Task.Delay(500).Wait();
+                        }
+
+                        return true;
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -267,6 +786,19 @@ namespace ServiceManager.Services
         {
             try
             {
+                // When running elevated (install/uninstall), prefer sc.exe to avoid stale caches.
+                if (ElevationHelper.IsRunningAsAdministrator())
+                {
+                    var q = ExecuteScCommand($"query \"{serviceName}\"");
+                    if (!q.Success)
+                    {
+                        // sc.exe returns non-zero when service doesn't exist.
+                        return false;
+                    }
+
+                    return true;
+                }
+
                 var service = ServiceController.GetServices()
                     .FirstOrDefault(s => s.ServiceName.Equals(serviceName, StringComparison.OrdinalIgnoreCase));
                 return service != null;
@@ -431,12 +963,73 @@ namespace ServiceManager.Services
                 process.WaitForExit();
                 
                 bool success = process.ExitCode == 0;
-                return (success, output, error);
+                if (success)
+                {
+                    return (true, output, error);
+                }
+
+                // If we're not admin and SC reports access denied, retry via UAC prompt.
+                if (!ElevationHelper.IsRunningAsAdministrator() &&
+                    (ElevationHelper.IsAccessDenied(output) || ElevationHelper.IsAccessDenied(error) || process.ExitCode == 5))
+                {
+                    return ElevationHelper.RunElevatedScCommand(arguments);
+                }
+
+                return (false, output, error);
             }
             catch (Exception ex)
             {
                 return (false, string.Empty, ex.Message);
             }
+        }
+
+        private bool IsServiceMarkedForDeletion(string serviceName)
+        {
+            try
+            {
+                // Query often returns:
+                // - exit code 1072 / message "marked for deletion"
+                // - or output/error containing "MARKED FOR DELETE" / "marked for deletion"
+                var q = ExecuteScCommand($"query \"{serviceName}\"");
+                return IsMarkedForDeletionText(q.Output) || IsMarkedForDeletionText(q.Error);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private bool WaitForServiceDeletion(string serviceName, TimeSpan timeout)
+        {
+            try
+            {
+                var deadline = DateTime.UtcNow.Add(timeout);
+                while (DateTime.UtcNow < deadline)
+                {
+                    if (!ServiceExists(serviceName))
+                    {
+                        return true;
+                    }
+
+                    // If it's marked for deletion, still wait, but don't spin too fast.
+                    Thread.Sleep(500);
+                }
+
+                return !ServiceExists(serviceName);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool IsMarkedForDeletionText(string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            return text.IndexOf("marked for deletion", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   text.IndexOf("marked for delete", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   text.IndexOf("OpenService FAILED 1072", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   text.IndexOf("FAILED 1072", StringComparison.OrdinalIgnoreCase) >= 0;
         }
         
         #endregion
