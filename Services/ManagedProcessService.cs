@@ -250,7 +250,24 @@ namespace ServiceManager.Services
                 existing = string.Empty;
             }
 
+            var preferred = new List<string>();
             var extra = new List<string>();
+
+            // Preferred toolchain selections should come first on PATH.
+            try
+            {
+                if (runtime.PreferredToolchainExePaths != null)
+                {
+                    foreach (var kvp in runtime.PreferredToolchainExePaths)
+                    {
+                        var exe = (kvp.Value ?? string.Empty).Trim().Trim('"');
+                        if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe)) continue;
+                        var dir = Path.GetDirectoryName(exe);
+                        if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir)) preferred.Add(dir);
+                    }
+                }
+            }
+            catch { }
 
             try
             {
@@ -280,10 +297,21 @@ namespace ServiceManager.Services
                 catch { }
             }
 
-            // De-dup
+            // Prepend preferred directories so selected versions win.
+            try
+            {
+                if (preferred.Count > 0)
+                {
+                    extra.InsertRange(0, preferred);
+                }
+            }
+            catch { }
+
+            // De-dup (preserve first occurrence/order)
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             extra = extra
                 .Where(p => !string.IsNullOrWhiteSpace(p))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Where(p => seen.Add(p))
                 .ToList();
 
             if (extra.Count == 0) return;

@@ -250,12 +250,34 @@ namespace ServiceManager.Services
 
                 var existing = startInfo.Environment.ContainsKey("PATH") ? startInfo.Environment["PATH"] : Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
 
+                var preferred = new System.Collections.Generic.List<string>();
+                try
+                {
+                    if (runtime.PreferredToolchainExePaths != null)
+                    {
+                        foreach (var kvp in runtime.PreferredToolchainExePaths)
+                        {
+                            var exe = (kvp.Value ?? string.Empty).Trim().Trim('"');
+                            if (string.IsNullOrWhiteSpace(exe) || !File.Exists(exe)) continue;
+                            var dir = Path.GetDirectoryName(exe);
+                            if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir)) preferred.Add(dir);
+                        }
+                    }
+                }
+                catch { }
+
                 var extra = (runtime.AdditionalPathEntries ?? new System.Collections.Generic.List<string>())
                     .Where(p => !string.IsNullOrWhiteSpace(p))
                     .Select(p => p.Trim().Trim('"'))
                     .Where(p => Directory.Exists(p))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
+
+                // Preferred entries should come first.
+                if (preferred.Count > 0)
+                {
+                    extra.InsertRange(0, preferred);
+                }
 
                 // Also include directories of configured runtimes (helps even if the command isn't rewritten).
                 foreach (var path in new[] { runtime.GitExePath, runtime.NodeExePath, runtime.NpmCmdPath, runtime.PythonExePath })
@@ -271,6 +293,10 @@ namespace ServiceManager.Services
                     }
                     catch { }
                 }
+
+                // De-dup (preserve first occurrence/order)
+                var seen = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                extra = extra.Where(p => seen.Add(p)).ToList();
 
                 if (extra.Count == 0) return;
 
