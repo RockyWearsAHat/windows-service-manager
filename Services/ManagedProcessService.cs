@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using ServiceManager.Models;
 using System.Collections;
+using System.Management;
 
 namespace ServiceManager.Services
 {
@@ -20,6 +21,13 @@ namespace ServiceManager.Services
         private Task? _runLoop;
         private Process? _childProcess;
         private readonly object _processLock = new();
+        private ChildRootInfo? _childRoot;
+
+        private sealed class ChildRootInfo
+        {
+            public int RootPid { get; init; }
+            public DateTime StartTimeUtc { get; init; }
+        }
 
         public ManagedProcessService(string serviceName)
         {
@@ -222,6 +230,18 @@ namespace ServiceManager.Services
                 return;
             }
 
+            try
+            {
+                lock (_processLock)
+                {
+                    _childRoot = new ChildRootInfo { RootPid = process.Id, StartTimeUtc = DateTime.UtcNow };
+                }
+            }
+            catch
+            {
+                // ignore
+            }
+
             try { process.BeginOutputReadLine(); } catch { }
             try { process.BeginErrorReadLine(); } catch { }
 
@@ -343,18 +363,41 @@ namespace ServiceManager.Services
         private void StopChildProcess()
         {
             Process? process;
+            ChildRootInfo? root;
             lock (_processLock)
             {
                 process = _childProcess;
                 _childProcess = null;
+                root = _childRoot;
+                _childRoot = null;
             }
 
-            if (process == null)
+            if (process == null && root == null)
                 return;
+
+            var rootPid = -1;
+            var rootStartUtc = DateTime.MinValue;
+            try
+            {
+                if (root != null)
+                {
+                    rootPid = root.RootPid;
+                    rootStartUtc = root.StartTimeUtc;
+                }
+                else if (process != null)
+                {
+                    rootPid = process.Id;
+                    rootStartUtc = DateTime.UtcNow;
+                }
+            }
+            catch
+            {
+                // ignore
+            }
 
             try
             {
-                if (!process.HasExited)
+                if (process != null && !process.HasExited)
                 {
                     try
                     {
@@ -371,8 +414,153 @@ namespace ServiceManager.Services
             catch { }
             finally
             {
-                try { process.Dispose(); } catch { }
+                try { process?.Dispose(); } catch { }
+                try
+                {
+                    // Best-effort safety net: if the target process launched a detached/breakaway child
+                    // (common with batch files using `start`, PowerShell Start-Process, etc), it may
+                    // survive Process.Kill(entireProcessTree: true). We explicitly enumerate descendants
+                    // by ParentProcessId and terminate them as well.
+                    if (rootPid > 0)
+                    {
+                        KillDescendantProcesses(rootPid, rootStartUtc);
+                    }
+                }
+                catch
+                {
+                    // ignore
+                }
             }
+        }
+
+        private static void KillDescendantProcesses(int rootPid, DateTime rootStartUtc)
+        {
+            // WMI queries can fail in some locked-down environments; keep this best-effort.
+            // We only target processes that are descendants of the originally-started PID,
+            // and that were created after the service started the root process.
+            var nodes = GetProcessTreeSnapshot();
+            if (nodes.Count == 0) return;
+
+            var childrenByParent = new Dictionary<int, List<int>>();
+            foreach (var kvp in nodes)
+            {
+                var pid = kvp.Key;
+                var parent = kvp.Value.ParentPid;
+                if (!childrenByParent.TryGetValue(parent, out var list))
+                {
+                    list = new List<int>();
+                    childrenByParent[parent] = list;
+                }
+                list.Add(pid);
+            }
+
+            var toKillWithDepth = new List<(int Pid, int Depth)>();
+            var queue = new Queue<(int Pid, int Depth)>();
+            queue.Enqueue((rootPid, 0));
+
+            var visited = new HashSet<int>();
+            visited.Add(rootPid);
+
+            while (queue.Count > 0)
+            {
+                var (current, depth) = queue.Dequeue();
+                if (!childrenByParent.TryGetValue(current, out var kids))
+                    continue;
+
+                foreach (var childPid in kids)
+                {
+                    if (!visited.Add(childPid)) continue;
+
+                    if (nodes.TryGetValue(childPid, out var info))
+                    {
+                        // Filter out unrelated, older processes in the extremely rare case of PID reuse.
+                        if (info.CreationUtc.HasValue && rootStartUtc != DateTime.MinValue)
+                        {
+                            if (info.CreationUtc.Value < rootStartUtc)
+                            {
+                                continue;
+                            }
+                        }
+                    }
+
+                    toKillWithDepth.Add((childPid, depth + 1));
+                    queue.Enqueue((childPid, depth + 1));
+                }
+            }
+
+            // Kill deepest-first.
+            foreach (var pid in toKillWithDepth.OrderByDescending(x => x.Depth).Select(x => x.Pid))
+            {
+                try
+                {
+                    using var p = Process.GetProcessById(pid);
+                    if (!p.HasExited)
+                    {
+                        try { p.Kill(entireProcessTree: true); }
+                        catch { try { p.Kill(); } catch { } }
+                    }
+                }
+                catch
+                {
+                    // ignore (already exited or access denied)
+                }
+            }
+        }
+
+        private sealed class ProcessNode
+        {
+            public int ParentPid { get; init; }
+            public DateTime? CreationUtc { get; init; }
+        }
+
+        private static Dictionary<int, ProcessNode> GetProcessTreeSnapshot()
+        {
+            var result = new Dictionary<int, ProcessNode>();
+            try
+            {
+                // CreationDate is a WMI datetime string. We parse it best-effort.
+                using var searcher = new ManagementObjectSearcher(
+                    "SELECT ProcessId, ParentProcessId, CreationDate FROM Win32_Process");
+                using var collection = searcher.Get();
+                foreach (ManagementObject obj in collection)
+                {
+                    try
+                    {
+                        var pidObj = obj["ProcessId"];
+                        var ppidObj = obj["ParentProcessId"];
+                        if (pidObj == null || ppidObj == null) continue;
+
+                        var pid = Convert.ToInt32(pidObj);
+                        var ppid = Convert.ToInt32(ppidObj);
+
+                        DateTime? createdUtc = null;
+                        try
+                        {
+                            var creation = obj["CreationDate"] as string;
+                            if (!string.IsNullOrWhiteSpace(creation))
+                            {
+                                createdUtc = ManagementDateTimeConverter.ToDateTime(creation).ToUniversalTime();
+                            }
+                        }
+                        catch
+                        {
+                            // ignore
+                        }
+
+                        result[pid] = new ProcessNode { ParentPid = ppid, CreationUtc = createdUtc };
+                    }
+                    catch
+                    {
+                        // ignore individual rows
+                    }
+                }
+            }
+            catch
+            {
+                // ignore
+            }
+
+            return result;
         }
 
         private static string ResolveWorkingDirectory(ServiceConfiguration config)

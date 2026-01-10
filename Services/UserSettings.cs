@@ -12,6 +12,17 @@ namespace ServiceManager.Services
     {
         public string Theme { get; set; } = "Light";
         public string? GitHubAccessToken { get; set; }
+
+        // Install Runtime dialog preferences
+        public bool InstallRuntimeShowPrerelease { get; set; } = false;
+        // "date" or "version"
+        public string InstallRuntimeSortMode { get; set; } = "date";
+        // "mdy", "dmy", or "custom"
+        public string InstallRuntimeDateFormatMode { get; set; } = "mdy";
+        // Pattern like "d/m/y" (only used when mode == custom)
+        public string InstallRuntimeCustomDatePattern { get; set; } = "d/m/y";
+        public bool InstallRuntimeZeroPadMonthDay { get; set; } = false;
+        public bool InstallRuntimeFourDigitYear { get; set; } = true;
     }
 
     /// <summary>
@@ -117,6 +128,66 @@ namespace ServiceManager.Services
         public bool HasGitHubToken()
         {
             return !string.IsNullOrEmpty(_preferences.GitHubAccessToken);
+        }
+
+        // Install Runtime dialog
+        public bool GetInstallRuntimeShowPrerelease() => _preferences.InstallRuntimeShowPrerelease;
+        public void SetInstallRuntimeShowPrerelease(bool value)
+        {
+            _preferences.InstallRuntimeShowPrerelease = value;
+            Save();
+        }
+
+        public string GetInstallRuntimeSortMode()
+        {
+            var v = (_preferences.InstallRuntimeSortMode ?? string.Empty).Trim().ToLowerInvariant();
+            return (v == "version" || v == "date") ? v : "date";
+        }
+
+        public void SetInstallRuntimeSortMode(string value)
+        {
+            var v = (value ?? string.Empty).Trim().ToLowerInvariant();
+            _preferences.InstallRuntimeSortMode = (v == "version" || v == "date") ? v : "date";
+            Save();
+        }
+
+        public string GetInstallRuntimeDateFormatMode()
+        {
+            var v = (_preferences.InstallRuntimeDateFormatMode ?? string.Empty).Trim().ToLowerInvariant();
+            return (v == "mdy" || v == "dmy" || v == "custom") ? v : "mdy";
+        }
+
+        public void SetInstallRuntimeDateFormatMode(string value)
+        {
+            var v = (value ?? string.Empty).Trim().ToLowerInvariant();
+            _preferences.InstallRuntimeDateFormatMode = (v == "mdy" || v == "dmy" || v == "custom") ? v : "mdy";
+            Save();
+        }
+
+        public string GetInstallRuntimeCustomDatePattern()
+        {
+            var v = (_preferences.InstallRuntimeCustomDatePattern ?? string.Empty).Trim();
+            return string.IsNullOrWhiteSpace(v) ? "d/m/y" : v;
+        }
+
+        public void SetInstallRuntimeCustomDatePattern(string pattern)
+        {
+            _preferences.InstallRuntimeCustomDatePattern = (pattern ?? string.Empty).Trim();
+            Save();
+        }
+
+        public bool GetInstallRuntimeZeroPadMonthDay() => _preferences.InstallRuntimeZeroPadMonthDay;
+        public void SetInstallRuntimeZeroPadMonthDay(bool value)
+        {
+            _preferences.InstallRuntimeZeroPadMonthDay = value;
+            Save();
+        }
+
+        public bool GetInstallRuntimeFourDigitYear() => _preferences.InstallRuntimeFourDigitYear;
+        public void SetInstallRuntimeFourDigitYear(bool value)
+        {
+            _preferences.InstallRuntimeFourDigitYear = value;
+            Save();
         }
     }
 }
