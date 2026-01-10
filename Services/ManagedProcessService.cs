@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using ServiceManager.Models;
 using System.Collections;
 using System.Management;
+using System.Runtime.InteropServices;
 
 namespace ServiceManager.Services
 {
@@ -22,6 +23,7 @@ namespace ServiceManager.Services
         private Process? _childProcess;
         private readonly object _processLock = new();
         private ChildRootInfo? _childRoot;
+        private IntPtr _jobHandle = IntPtr.Zero;
 
         private sealed class ChildRootInfo
         {
@@ -72,6 +74,21 @@ namespace ServiceManager.Services
                 AppendLog($"ERROR: No configuration found for service '{_serviceName}'.");
                 try { Stop(); } catch { }
                 return;
+            }
+
+            // Migrate repo-root .env into stored EnvironmentVariables so repo updates can be destructive.
+            // This stays strictly scoped to the configured repo folder (GitMonitor.LocalPath).
+            try
+            {
+                if (TryMigrateDotEnvIntoConfig(config, out var migratedCount))
+                {
+                    _configurationManager.SaveConfiguration(config);
+                    AppendLog($"Migrated {migratedCount} values from .env into stored environment variables.");
+                }
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"Warning: .env migration failed: {ex.Message}");
             }
 
             var runner = new RepoBootstrapper();
@@ -198,6 +215,25 @@ namespace ServiceManager.Services
                 startInfo.Environment[kvp.Key] = kvp.Value;
             }
 
+            // If the target app expects a .env file (common for Node bots), render one from the stored
+            // EnvironmentVariables. Only do this when the working directory is inside the configured repo
+            // folder to avoid touching anything outside the monitored repository.
+            try
+            {
+                if (ShouldWriteDotEnvFile(config, startInfo.WorkingDirectory))
+                {
+                    var written = TryWriteDotEnvFile(startInfo.WorkingDirectory, config.EnvironmentVariables);
+                    if (written)
+                    {
+                        AppendLog("Rendered .env from stored environment variables.");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppendLog($"Warning: Failed to render .env: {ex.Message}");
+            }
+
             // Apply runtime PATH (node/npm/git etc) for the *target process*.
             // This is required for wrappers like run-bot.bat that validate 'node' on PATH.
             try
@@ -223,11 +259,49 @@ namespace ServiceManager.Services
             process.OutputDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) AppendLog(e.Data); };
             process.ErrorDataReceived += (_, e) => { if (!string.IsNullOrEmpty(e.Data)) AppendLog("ERR: " + e.Data); };
 
-            if (!process.Start())
+            bool started;
+            try
+            {
+                started = process.Start();
+            }
+            catch (Exception ex)
+            {
+                AppendLog("ERROR: Process.Start threw: " + ex.Message);
+                process.Dispose();
+                return;
+            }
+
+            if (!started)
             {
                 AppendLog("ERROR: Process.Start returned false.");
                 process.Dispose();
                 return;
+            }
+
+            // Attach the started process to a Job Object so all descendants are killed on Stop,
+            // even if intermediate wrappers (cmd/npm) exit or spawn additional shells.
+            try
+            {
+                var job = JobObject.CreateKillOnCloseJob();
+                if (job != IntPtr.Zero)
+                {
+                    if (JobObject.AssignProcess(job, process))
+                    {
+                        lock (_processLock)
+                        {
+                            _jobHandle = job;
+                        }
+                        AppendLog("Attached process tree to job object.");
+                    }
+                    else
+                    {
+                        JobObject.Close(job);
+                    }
+                }
+            }
+            catch
+            {
+                // ignore
             }
 
             try
@@ -252,6 +326,110 @@ namespace ServiceManager.Services
 
             AppendLog($"Started: {startInfo.FileName} {startInfo.Arguments}");
             AppendLog($"WorkingDirectory: {startInfo.WorkingDirectory}");
+            try { AppendLog($"Started PID: {process.Id}"); } catch { }
+        }
+
+        private static bool ShouldWriteDotEnvFile(ServiceConfiguration config, string workingDirectory)
+        {
+            try
+            {
+                if (config?.EnvironmentVariables == null || config.EnvironmentVariables.Count == 0)
+                    return false;
+
+                if (config.GitMonitor == null || string.IsNullOrWhiteSpace(config.GitMonitor.LocalPath))
+                    return false;
+
+                var repoRoot = Path.GetFullPath(config.GitMonitor.LocalPath)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+                var wd = Path.GetFullPath(workingDirectory)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+
+                return wd.StartsWith(repoRoot, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool TryWriteDotEnvFile(string workingDirectory, Dictionary<string, string>? env)
+        {
+            if (env == null || env.Count == 0) return false;
+
+            var path = Path.Combine(workingDirectory, ".env");
+            var sb = new StringBuilder();
+
+            foreach (var kvp in env.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                var key = (kvp.Key ?? string.Empty).Trim();
+                if (string.IsNullOrWhiteSpace(key)) continue;
+
+                // Basic dotenv escaping: wrap in quotes if it contains spaces or special chars.
+                var value = kvp.Value ?? string.Empty;
+                var needsQuotes = value.IndexOfAny(new[] { ' ', '\t', '\r', '\n', '"', '#' }) >= 0;
+                if (needsQuotes)
+                {
+                    value = value.Replace("\\", "\\\\").Replace("\"", "\\\"");
+                    sb.Append(key).Append('=');
+                    sb.Append('"').Append(value).Append('"').AppendLine();
+                }
+                else
+                {
+                    sb.Append(key).Append('=').Append(value).AppendLine();
+                }
+            }
+
+            File.WriteAllText(path, sb.ToString(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            return true;
+        }
+
+        private static bool TryMigrateDotEnvIntoConfig(ServiceConfiguration config, out int migratedCount)
+        {
+            migratedCount = 0;
+
+            if (config.GitMonitor == null || string.IsNullOrWhiteSpace(config.GitMonitor.LocalPath))
+                return false;
+
+            var repoRoot = config.GitMonitor.LocalPath;
+            if (string.IsNullOrWhiteSpace(repoRoot) || !Directory.Exists(repoRoot))
+                return false;
+
+            // Only ever read from the repo root.
+            var envPath = Path.Combine(repoRoot, ".env");
+            if (!File.Exists(envPath))
+                return false;
+
+            config.EnvironmentVariables ??= new Dictionary<string, string>();
+
+            foreach (var rawLine in File.ReadAllLines(envPath))
+            {
+                var line = (rawLine ?? string.Empty).Trim();
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                if (line.StartsWith("#")) continue;
+
+                var idx = line.IndexOf('=');
+                if (idx <= 0) continue;
+
+                var key = line.Substring(0, idx).Trim();
+                var value = line.Substring(idx + 1).Trim();
+                if (string.IsNullOrWhiteSpace(key)) continue;
+
+                // Unquote common dotenv formatting.
+                if (value.Length >= 2 && ((value.StartsWith("\"") && value.EndsWith("\"")) || (value.StartsWith("'") && value.EndsWith("'"))))
+                {
+                    value = value.Substring(1, value.Length - 2);
+                }
+
+                // Only fill missing keys to avoid clobbering user-configured env values.
+                if (!config.EnvironmentVariables.ContainsKey(key))
+                {
+                    config.EnvironmentVariables[key] = value;
+                    migratedCount++;
+                }
+            }
+
+            return migratedCount > 0;
         }
 
         private static void ApplyRuntimeEnvironment(RuntimeSettings runtime, ProcessStartInfo startInfo)
@@ -364,16 +542,26 @@ namespace ServiceManager.Services
         {
             Process? process;
             ChildRootInfo? root;
+            IntPtr job;
             lock (_processLock)
             {
                 process = _childProcess;
                 _childProcess = null;
                 root = _childRoot;
                 _childRoot = null;
+                job = _jobHandle;
+                _jobHandle = IntPtr.Zero;
             }
 
             if (process == null && root == null)
+            {
+                if (job != IntPtr.Zero)
+                {
+                    try { JobObject.Terminate(job); } catch { }
+                    try { JobObject.Close(job); } catch { }
+                }
                 return;
+            }
 
             var rootPid = -1;
             var rootStartUtc = DateTime.MinValue;
@@ -397,6 +585,12 @@ namespace ServiceManager.Services
 
             try
             {
+                // Prefer terminating the job first (kills the full tree).
+                if (job != IntPtr.Zero)
+                {
+                    try { JobObject.Terminate(job); } catch { }
+                }
+
                 if (process != null && !process.HasExited)
                 {
                     try
@@ -415,6 +609,10 @@ namespace ServiceManager.Services
             finally
             {
                 try { process?.Dispose(); } catch { }
+                if (job != IntPtr.Zero)
+                {
+                    try { JobObject.Close(job); } catch { }
+                }
                 try
                 {
                     // Best-effort safety net: if the target process launched a detached/breakaway child
@@ -430,6 +628,115 @@ namespace ServiceManager.Services
                 {
                     // ignore
                 }
+            }
+        }
+
+        private static class JobObject
+        {
+            private const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
+            private const int JobObjectExtendedLimitInformation = 9;
+
+            [StructLayout(LayoutKind.Sequential)]
+            private struct IO_COUNTERS
+            {
+                public ulong ReadOperationCount;
+                public ulong WriteOperationCount;
+                public ulong OtherOperationCount;
+                public ulong ReadTransferCount;
+                public ulong WriteTransferCount;
+                public ulong OtherTransferCount;
+            }
+
+            [StructLayout(LayoutKind.Sequential)]
+            private struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+            {
+                public long PerProcessUserTimeLimit;
+                public long PerJobUserTimeLimit;
+                public uint LimitFlags;
+                public UIntPtr MinimumWorkingSetSize;
+                public UIntPtr MaximumWorkingSetSize;
+                public uint ActiveProcessLimit;
+                public long Affinity;
+                public uint PriorityClass;
+                public uint SchedulingClass;
+            }
+
+            [StructLayout(LayoutKind.Sequential)]
+            private struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+            {
+                public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+                public IO_COUNTERS IoInfo;
+                public UIntPtr ProcessMemoryLimit;
+                public UIntPtr JobMemoryLimit;
+                public UIntPtr PeakProcessMemoryUsed;
+                public UIntPtr PeakJobMemoryUsed;
+            }
+
+            [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+            private static extern IntPtr CreateJobObject(IntPtr lpJobAttributes, string? lpName);
+
+            [DllImport("kernel32.dll", SetLastError = true)]
+            private static extern bool SetInformationJobObject(IntPtr hJob, int infoType, IntPtr lpJobObjectInfo, uint cbJobObjectInfoLength);
+
+            [DllImport("kernel32.dll", SetLastError = true)]
+            private static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+
+            [DllImport("kernel32.dll", SetLastError = true)]
+            private static extern bool TerminateJobObject(IntPtr job, uint exitCode);
+
+            [DllImport("kernel32.dll", SetLastError = true)]
+            private static extern bool CloseHandle(IntPtr handle);
+
+            public static IntPtr CreateKillOnCloseJob()
+            {
+                var job = CreateJobObject(IntPtr.Zero, null);
+                if (job == IntPtr.Zero)
+                    return IntPtr.Zero;
+
+                var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+
+                var length = (uint)Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
+                var ptr = Marshal.AllocHGlobal((int)length);
+                try
+                {
+                    Marshal.StructureToPtr(info, ptr, false);
+                    if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ptr, length))
+                    {
+                        Close(job);
+                        return IntPtr.Zero;
+                    }
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(ptr);
+                }
+
+                return job;
+            }
+
+            public static bool AssignProcess(IntPtr job, Process process)
+            {
+                try
+                {
+                    return AssignProcessToJobObject(job, process.Handle);
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+
+            public static void Terminate(IntPtr job)
+            {
+                if (job == IntPtr.Zero) return;
+                TerminateJobObject(job, 1);
+            }
+
+            public static void Close(IntPtr job)
+            {
+                if (job == IntPtr.Zero) return;
+                CloseHandle(job);
             }
         }
 

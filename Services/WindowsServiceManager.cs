@@ -722,7 +722,30 @@ namespace ServiceManager.Services
                             Task.Delay(500).Wait();
                         }
 
-                        return true;
+                        // If it's still not stopped, attempt to force-kill the service process.
+                        try
+                        {
+                            var pid = TryGetServiceProcessId(serviceName);
+                            if (pid.HasValue)
+                            {
+                                TryKillProcessTree(pid.Value);
+                            }
+                        }
+                        catch
+                        {
+                            // best effort
+                        }
+
+                        var killDeadline = DateTime.UtcNow.AddSeconds(10);
+                        while (DateTime.UtcNow < killDeadline)
+                        {
+                            var status = GetServiceStatus(serviceName);
+                            if (status == ServiceControllerStatus.Stopped)
+                                return true;
+                            Task.Delay(500).Wait();
+                        }
+
+                        throw new Exception("Service did not reach Stopped state.");
                     }
 
                     try
@@ -758,7 +781,30 @@ namespace ServiceManager.Services
                             Task.Delay(500).Wait();
                         }
 
-                        return true;
+                        // If it's still not stopped, attempt to force-kill the service process.
+                        try
+                        {
+                            var pid = TryGetServiceProcessId(serviceName);
+                            if (pid.HasValue)
+                            {
+                                TryKillProcessTree(pid.Value);
+                            }
+                        }
+                        catch
+                        {
+                            // best effort
+                        }
+
+                        var killDeadline = DateTime.UtcNow.AddSeconds(10);
+                        while (DateTime.UtcNow < killDeadline)
+                        {
+                            var status = GetServiceStatus(serviceName);
+                            if (status == ServiceControllerStatus.Stopped)
+                                return true;
+                            Task.Delay(500).Wait();
+                        }
+
+                        throw new Exception("Service did not reach Stopped state.");
                     }
                 }
                 catch (Exception ex)
@@ -774,7 +820,24 @@ namespace ServiceManager.Services
         public async Task<bool> RestartServiceAsync(string serviceName)
         {
             await StopServiceAsync(serviceName);
-            await Task.Delay(1000); // Brief pause between stop and start
+            // Brief pause between stop and start, plus final verification.
+            await Task.Delay(500);
+
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (DateTime.UtcNow < deadline)
+            {
+                var status = GetServiceStatus(serviceName);
+                if (status == ServiceControllerStatus.Stopped)
+                    break;
+                await Task.Delay(250);
+            }
+
+            var finalStatus = GetServiceStatus(serviceName);
+            if (finalStatus != ServiceControllerStatus.Stopped)
+            {
+                throw new Exception($"Service did not fully stop before restart (current: {finalStatus}).");
+            }
+
             await StartServiceAsync(serviceName);
             return true;
         }
@@ -829,8 +892,15 @@ namespace ServiceManager.Services
         
         private string BuildBinaryPath(ServiceConfiguration config)
         {
-            string binPath = config.ExecutablePath;
-            string arguments = config.Arguments ?? "";
+            if (config == null) throw new ArgumentNullException(nameof(config));
+
+            string binPath = (config.ExecutablePath ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(binPath))
+            {
+                throw new ArgumentException("ExecutablePath is required.");
+            }
+
+            string arguments = config.Arguments ?? string.Empty;
             
             // Handle different input types
             if (File.Exists(binPath))

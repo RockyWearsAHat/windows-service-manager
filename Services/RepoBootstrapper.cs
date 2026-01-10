@@ -18,13 +18,11 @@ namespace ServiceManager.Services
             if (config.GitMonitor == null)
                 return;
 
-            if (string.IsNullOrWhiteSpace(config.GitMonitor.LocalPath) || !Directory.Exists(config.GitMonitor.LocalPath))
+            if (string.IsNullOrWhiteSpace(config.GitMonitor.LocalPath))
                 return;
 
             var repoRoot = config.GitMonitor.LocalPath;
             var gitDir = Path.Combine(repoRoot, ".git");
-            if (!Directory.Exists(gitDir))
-                return;
 
             var branch = string.IsNullOrWhiteSpace(config.GitMonitor.Branch) ? "main" : config.GitMonitor.Branch;
 
@@ -48,14 +46,151 @@ namespace ServiceManager.Services
                 // We'll throw a clearer message if it fails.
             }
 
+            // If the repo doesn't exist yet (or is not a git repo), clone it on service start.
+            // This makes initial service start behave the same as update handling (ensure latest before launch).
+            if (!Directory.Exists(repoRoot) || !Directory.Exists(gitDir))
+            {
+                var repoUrl = config.GitMonitor.RepositoryUrl;
+                if (string.IsNullOrWhiteSpace(repoUrl))
+                {
+                    log("GitMonitor.RepositoryUrl is not set; cannot clone repository.");
+                    return;
+                }
+
+                await CloneRepositoryAsync(gitExe, repoUrl, branch, repoRoot, log, token);
+                return;
+            }
+
             log("git fetch...");
             await RunGitWithSafeDirectoryRetryAsync(gitExe, "fetch origin", repoRoot, log, token);
 
-            log($"git checkout {branch}...");
-            await RunGitWithSafeDirectoryRetryAsync(gitExe, $"checkout {branch}", repoRoot, log, token);
+            // Ensure we're on the right branch. If it's missing locally, create it from origin.
+            try
+            {
+                log($"git checkout {branch}...");
+                await RunGitWithSafeDirectoryRetryAsync(gitExe, $"checkout {branch}", repoRoot, log, token);
+            }
+            catch
+            {
+                log($"Branch '{branch}' missing locally. Creating from origin/{branch}...");
+                await RunGitWithSafeDirectoryRetryAsync(gitExe, $"checkout -B {branch} origin/{branch}", repoRoot, log, token);
+            }
 
-            log($"git pull origin {branch}...");
-            await RunGitWithSafeDirectoryRetryAsync(gitExe, $"pull origin {branch}", repoRoot, log, token);
+            // Only do destructive reset/clean when we're actually behind.
+            var remoteHash = (await RunGitCaptureWithSafeDirectoryRetryAsync(gitExe, $"rev-parse origin/{branch}", repoRoot, log, token)).Trim();
+            var localHash = (await RunGitCaptureWithSafeDirectoryRetryAsync(gitExe, "rev-parse HEAD", repoRoot, log, token)).Trim();
+
+            if (!string.IsNullOrWhiteSpace(remoteHash) && string.Equals(remoteHash, localHash, StringComparison.OrdinalIgnoreCase))
+            {
+                var shortSha = remoteHash.Substring(0, Math.Min(8, remoteHash.Length));
+                log($"Repo already up to date at {shortSha}.");
+                return;
+            }
+
+            // Deterministic update: fast-forward local branch to exactly match origin/<branch>.
+            // This is intentionally destructive *within the repo folder* (resets local changes),
+            // but avoids pull/merge failures and keeps services consistent.
+            log($"Repo behind (local {ShortSha(localHash)} vs origin {ShortSha(remoteHash)}). Updating via reset --hard...");
+            await RunGitWithSafeDirectoryRetryAsync(gitExe, $"reset --hard origin/{branch}", repoRoot, log, token);
+
+            // Remove untracked files/dirs (keeps ignored files like typical .env if listed in .gitignore).
+            // This stays scoped to the repo folder.
+            await RunGitWithSafeDirectoryRetryAsync(gitExe, "clean -fd", repoRoot, log, token);
+        }
+
+        private static async Task CloneRepositoryAsync(string gitExe, string repoUrl, string branch, string repoRoot, Action<string> log, CancellationToken token)
+        {
+            try
+            {
+                var parent = Path.GetDirectoryName(repoRoot);
+                if (!string.IsNullOrWhiteSpace(parent) && !Directory.Exists(parent))
+                {
+                    Directory.CreateDirectory(parent);
+                }
+
+                // If directory exists but isn't a git repo, only delete if it's empty.
+                if (Directory.Exists(repoRoot) && !Directory.Exists(Path.Combine(repoRoot, ".git")))
+                {
+                    try
+                    {
+                        var hasAny = Directory.EnumerateFileSystemEntries(repoRoot).Any();
+                        if (hasAny)
+                        {
+                            log($"LocalPath exists but is not a git repo and is not empty: {repoRoot}. Skipping clone for safety.");
+                            return;
+                        }
+
+                        Directory.Delete(repoRoot, true);
+                    }
+                    catch
+                    {
+                        // ignore
+                    }
+                }
+
+                log($"Cloning repository '{repoUrl}' (branch {branch}) into: {repoRoot}");
+
+                // Clone must run from the parent directory.
+                var workingDir = !string.IsNullOrWhiteSpace(parent) && Directory.Exists(parent)
+                    ? parent
+                    : Directory.GetCurrentDirectory();
+
+                await RunProcessAsync(gitExe, $"clone --branch {branch} {repoUrl} \"{repoRoot}\"", workingDir, log, token);
+                log("✓ Repository cloned.");
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException($"Failed to clone repository to '{repoRoot}': {ex.Message}", ex);
+            }
+        }
+
+        private static string ShortSha(string? sha)
+        {
+            if (string.IsNullOrWhiteSpace(sha)) return "(unknown)";
+            sha = sha.Trim();
+            return sha.Substring(0, Math.Min(8, sha.Length));
+        }
+
+        private static async Task<string> RunGitCaptureWithSafeDirectoryRetryAsync(string gitExe, string gitArgs, string repoRoot, Action<string> log, CancellationToken token)
+        {
+            var result = await RunProcessCaptureAsync(gitExe, gitArgs, repoRoot, log, token);
+            if (result.ExitCode == 0)
+            {
+                return result.Stdout ?? string.Empty;
+            }
+
+            var combined = (result.Stdout ?? string.Empty) + "\n" + (result.Stderr ?? string.Empty);
+            if (IsGitDubiousOwnershipError(combined))
+            {
+                var safePath = repoRoot.Replace('\\', '/');
+                log($"Git reported dubious ownership. Marking as safe.directory for this account: {safePath}");
+
+                try
+                {
+                    await RunProcessAsync(gitExe, $"config --global --add safe.directory \"{safePath}\"", repoRoot, log, token);
+                }
+                catch (Exception ex)
+                {
+                    log("ERR: Failed to set git safe.directory: " + ex.Message);
+                }
+
+                log("Retrying git command with per-invocation safe.directory...");
+                result = await RunProcessCaptureAsync(gitExe, $"-c safe.directory=\"{safePath}\" {gitArgs}", repoRoot, log, token);
+                if (result.ExitCode == 0)
+                {
+                    return result.Stdout ?? string.Empty;
+                }
+            }
+
+            if (string.Equals(gitExe, "git", StringComparison.OrdinalIgnoreCase) || string.Equals(gitExe, "git.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new RuntimeNotFoundException(
+                    "Git is required for repo bootstrap but was not found for the service account. " +
+                    "Install Git system-wide or set git.exe in Runtime Settings (⚙)."
+                );
+            }
+
+            throw new InvalidOperationException($"Command failed ({result.ExitCode}): {gitExe} {gitArgs}");
         }
 
         public async Task EnsureDependenciesAsync(ServiceConfiguration config, Action<string> log, CancellationToken token)

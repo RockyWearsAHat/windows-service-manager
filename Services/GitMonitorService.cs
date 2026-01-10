@@ -24,6 +24,8 @@ namespace ServiceManager.Services
         private bool _isRunning = false;
         private static readonly HttpClient _httpClient = new HttpClient();
         private HubConnection? _hubConnection;
+        private System.Threading.Timer? _pollTimer;
+        private readonly SemaphoreSlim _updateGate = new SemaphoreSlim(1, 1);
         
         public event EventHandler<string>? StatusChanged;
         
@@ -43,6 +45,17 @@ namespace ServiceManager.Services
             
             _isRunning = true;
             OnStatusChanged("Starting git monitoring...");
+
+            // Ensure the repository exists and is ready before we start polling.
+            // This avoids silent failures where polling tries to `git fetch` in a missing/non-repo folder.
+            try
+            {
+                await EnsureRepositoryReady();
+            }
+            catch (Exception ex)
+            {
+                OnStatusChanged($"Warning: Repository not ready yet: {ex.Message}");
+            }
             
             // Get initial commit hash
             try
@@ -55,17 +68,29 @@ namespace ServiceManager.Services
             {
                 OnStatusChanged($"Warning: Could not get initial commit: {ex.Message}");
             }
+
+            // Always keep polling active so updates still apply even if:
+            // - SignalR connects but webhooks aren't configured
+            // - Repo URL parsing doesn't match webhook payloads (e.g., SSH URL)
+            // - Network hiccups prevent real-time events
+            StartPollingFallback();
             
             // Connect to SignalR hub for real-time notifications
-            await ConnectToSignalRHub();
-            
-            OnStatusChanged($"Git monitoring started. Connected to webhook service for instant updates.");
+            var connected = await ConnectToSignalRHub();
+            if (!connected)
+            {
+                OnStatusChanged($"Git monitoring started (polling every {_config.CheckIntervalSeconds}s; SignalR unavailable).");
+            }
+            else
+            {
+                OnStatusChanged($"Git monitoring started (polling every {_config.CheckIntervalSeconds}s + instant updates via SignalR).");
+            }
         }
         
         /// <summary>
         /// Connect to SignalR hub for real-time push notifications
         /// </summary>
-        private async Task ConnectToSignalRHub()
+        private async Task<bool> ConnectToSignalRHub()
         {
             int maxRetries = 5;
             int retryCount = 0;
@@ -120,14 +145,25 @@ namespace ServiceManager.Services
                             if (update == null) return;
                             
                             var myRepoName = ExtractRepoName(_config.RepositoryUrl);
+                            var myRepoOnly = ExtractRepoOnly(myRepoName);
                             
                             // Check if this update is for our repo and branch
-                            if (update.Repo == myRepoName && update.Branch == _config.Branch)
+                            var repoMatches =
+                                string.Equals(update.Repo, myRepoName, StringComparison.OrdinalIgnoreCase) ||
+                                (!string.IsNullOrWhiteSpace(myRepoOnly) && string.Equals(update.Repo, myRepoOnly, StringComparison.OrdinalIgnoreCase));
+
+                            var branchMatches = string.Equals(update.Branch, _config.Branch, StringComparison.OrdinalIgnoreCase);
+
+                            if (repoMatches && branchMatches)
                             {
                                 OnStatusChanged($"⚡ INSTANT UPDATE: New commit {update.CommitSha?.Substring(0, 8)} by {update.CommitAuthor}");
                                 OnStatusChanged($"Message: {update.CommitMessage}");
                                 
                                 await HandleRepoUpdate(update.CommitSha ?? "");
+                            }
+                            else
+                            {
+                                OnStatusChanged($"Ignored SignalR update for repo '{update.Repo}' branch '{update.Branch}' (expecting '{myRepoName}' branch '{_config.Branch}').");
                             }
                         }
                         catch (Exception ex)
@@ -154,7 +190,7 @@ namespace ServiceManager.Services
                         await Task.Delay(5000);
                         if (_isRunning)
                         {
-                            await ConnectToSignalRHub(); // Retry connection
+                            await ConnectToSignalRHub(); // Retry connection (polling remains active regardless)
                         }
                     };
                     
@@ -163,7 +199,7 @@ namespace ServiceManager.Services
                     await _hubConnection.StartAsync(cts.Token).ConfigureAwait(false);
                     
                     OnStatusChanged("✓ Connected to webhook service via SignalR - updates will be instant!");
-                    return; // Success - exit retry loop
+                    return true; // Success
                 }
                 catch (Exception ex)
                 {
@@ -179,9 +215,40 @@ namespace ServiceManager.Services
                     {
                         OnStatusChanged($"Could not connect to SignalR hub after {maxRetries} attempts: {ex.Message}");
                         OnStatusChanged("Falling back to periodic polling...");
-                        return; // Give up and fall back to polling
+                        return false; // Give up and fall back to polling
                     }
                 }
+            }
+
+            return false;
+        }
+
+        private void StartPollingFallback()
+        {
+            try
+            {
+                var seconds = _config.CheckIntervalSeconds;
+                if (seconds < 15) seconds = 15;
+
+                _pollTimer?.Dispose();
+                _pollTimer = new System.Threading.Timer(CheckForUpdates, null, TimeSpan.FromSeconds(seconds), TimeSpan.FromSeconds(seconds));
+            }
+            catch
+            {
+                // ignore
+            }
+        }
+
+        private void StopPollingFallback()
+        {
+            try
+            {
+                _pollTimer?.Dispose();
+                _pollTimer = null;
+            }
+            catch
+            {
+                // ignore
             }
         }
         
@@ -191,15 +258,29 @@ namespace ServiceManager.Services
         private async Task HandleRepoUpdate(string newCommitSha)
         {
             if (newCommitSha == _lastCommitHash) return;
-            
+
+            await _updateGate.WaitAsync().ConfigureAwait(false);
             try
             {
+                if (newCommitSha == _lastCommitHash) return;
+
+                if (!_config.AutoUpdate)
+                {
+                    var shortShaPreview = newCommitSha.Substring(0, Math.Min(8, newCommitSha.Length));
+                    OnStatusChanged($"Update available at {shortShaPreview} (AutoUpdate disabled). Not pulling/restarting.");
+                    _lastCommitHash = newCommitSha;
+                    return;
+                }
+            
                 // Validate repository state before attempting update
                 await EnsureRepositoryReady();
-                
-                // Pull changes
-                OnStatusChanged("Pulling latest changes...");
-                var pullResult = await ExecuteGitCommand($"pull origin {_config.Branch}");
+
+                // Deterministic update: fetch + reset (destructive within repo folder).
+                OnStatusChanged("Updating repo (fetch + reset --hard)...");
+                await ExecuteGitCommand("fetch origin");
+                await ExecuteGitCommand($"checkout {_config.Branch}");
+                await ExecuteGitCommand($"reset --hard origin/{_config.Branch}");
+                await ExecuteGitCommand("clean -fd");
                 
                 // Run post-pull command if specified
                 if (!string.IsNullOrWhiteSpace(_config.PostPullCommand))
@@ -219,6 +300,10 @@ namespace ServiceManager.Services
             catch (Exception ex)
             {
                 OnStatusChanged($"Error updating service: {ex.Message}");
+            }
+            finally
+            {
+                try { _updateGate.Release(); } catch { }
             }
         }
         
@@ -326,6 +411,10 @@ namespace ServiceManager.Services
         private async void CheckForUpdates(object? state)
         {
             if (!_isRunning) return;
+
+            // Don't overlap update checks and restarts.
+            if (!await _updateGate.WaitAsync(0).ConfigureAwait(false))
+                return;
             
             try
             {
@@ -362,10 +451,21 @@ namespace ServiceManager.Services
                     var shortSha = updateInfo.LatestCommitSha.Substring(0, Math.Min(8, updateInfo.LatestCommitSha.Length));
                     OnStatusChanged($"New commit detected: {shortSha} by {updateInfo.CommitAuthor}");
                     OnStatusChanged($"Message: {updateInfo.CommitMessage}");
+
+                    if (!_config.AutoUpdate)
+                    {
+                        OnStatusChanged($"AutoUpdate disabled. Not pulling/restarting.");
+                        _lastCommitHash = updateInfo.LatestCommitSha;
+                        return;
+                    }
+
+                    await EnsureRepositoryReady();
                     
-                    // Pull changes
-                    OnStatusChanged("Pulling latest changes...");
-                    var pullResult = await ExecuteGitCommand($"pull origin {_config.Branch}");
+                    OnStatusChanged("Updating repo (fetch + reset --hard)...");
+                    await ExecuteGitCommand("fetch origin");
+                    await ExecuteGitCommand($"checkout {_config.Branch}");
+                    await ExecuteGitCommand($"reset --hard origin/{_config.Branch}");
+                    await ExecuteGitCommand("clean -fd");
                     
                     // Run post-pull command if specified
                     if (!string.IsNullOrWhiteSpace(_config.PostPullCommand))
@@ -396,6 +496,10 @@ namespace ServiceManager.Services
                     OnStatusChanged($"Error checking git: {gitEx.Message}");
                 }
             }
+            finally
+            {
+                try { _updateGate.Release(); } catch { }
+            }
         }
 
         /// <summary>
@@ -405,6 +509,8 @@ namespace ServiceManager.Services
         {
             try
             {
+                await EnsureRepositoryReady();
+
                 // Fetch latest changes
                 var fetchResult = await ExecuteGitCommand("fetch origin");
                 
@@ -416,9 +522,18 @@ namespace ServiceManager.Services
                 if (remoteHash != _lastCommitHash && !string.IsNullOrWhiteSpace(remoteHash))
                 {
                     OnStatusChanged($"New commit detected: {remoteHash.Substring(0, 8)}. Pulling changes...");
+
+                    if (!_config.AutoUpdate)
+                    {
+                        OnStatusChanged($"AutoUpdate disabled. Not pulling/restarting.");
+                        _lastCommitHash = remoteHash;
+                        return;
+                    }
                     
-                    // Pull changes
-                    var pullResult = await ExecuteGitCommand($"pull origin {_config.Branch}");
+                    // Deterministic update
+                    await ExecuteGitCommand($"checkout {_config.Branch}");
+                    await ExecuteGitCommand($"reset --hard origin/{_config.Branch}");
+                    await ExecuteGitCommand("clean -fd");
                     
                     // Run post-pull command if specified
                     if (!string.IsNullOrWhiteSpace(_config.PostPullCommand))
@@ -450,6 +565,29 @@ namespace ServiceManager.Services
             {
                 if (string.IsNullOrEmpty(repoUrl)) return "";
 
+                repoUrl = repoUrl.Trim();
+
+                // Accept already-normalized form: "owner/repo"
+                if (!repoUrl.Contains("://", StringComparison.OrdinalIgnoreCase) &&
+                    !repoUrl.Contains("@") &&
+                    repoUrl.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries).Length == 2)
+                {
+                    return repoUrl.Trim('/');
+                }
+
+                // SSH form: git@github.com:owner/repo.git
+                if (repoUrl.StartsWith("git@", StringComparison.OrdinalIgnoreCase))
+                {
+                    var colon = repoUrl.IndexOf(':');
+                    if (colon > 0 && colon + 1 < repoUrl.Length)
+                    {
+                        var sshPath = repoUrl.Substring(colon + 1).Trim().Trim('/');
+                        if (sshPath.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
+                            sshPath = sshPath.Substring(0, sshPath.Length - 4);
+                        return sshPath;
+                    }
+                }
+
                 // Remove .git suffix
                 repoUrl = repoUrl.TrimEnd('/');
                 if (repoUrl.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
@@ -466,6 +604,21 @@ namespace ServiceManager.Services
             catch
             {
                 return "";
+            }
+        }
+
+        private static string ExtractRepoOnly(string fullName)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(fullName)) return string.Empty;
+                var trimmed = fullName.Trim().Trim('/');
+                var parts = trimmed.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+                return parts.Length == 0 ? string.Empty : parts[parts.Length - 1];
+            }
+            catch
+            {
+                return string.Empty;
             }
         }
 
@@ -628,6 +781,8 @@ namespace ServiceManager.Services
         public async Task StopAsync()
         {
             _isRunning = false;
+
+            StopPollingFallback();
             
             // Disconnect SignalR
             if (_hubConnection != null)
